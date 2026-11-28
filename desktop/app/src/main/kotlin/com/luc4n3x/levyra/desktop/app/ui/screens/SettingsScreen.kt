@@ -46,6 +46,8 @@ import com.luc4n3x.levyra.desktop.app.ui.components.tracksTextInputFocus
 import com.luc4n3x.levyra.desktop.app.DesktopPlatform
 import com.luc4n3x.levyra.desktop.app.ui.i18n.DesktopExtras
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
+import com.luc4n3x.levyra.desktop.app.ui.player.audioDeviceDetails
+import com.luc4n3x.levyra.desktop.app.ui.player.formatAudioSampleRate
 import com.luc4n3x.levyra.desktop.app.ui.theme.LocalAccentColor
 import com.luc4n3x.levyra.desktop.app.util.Format
 import com.luc4n3x.levyra.desktop.core.model.AppLanguage
@@ -58,7 +60,6 @@ import com.luc4n3x.levyra.desktop.core.model.ThemeMode
 import com.luc4n3x.levyra.desktop.player.AudioOutputDevice
 import com.luc4n3x.levyra.desktop.player.AudioOutputFallback
 import com.luc4n3x.levyra.desktop.player.AudioOutputStatus
-import java.util.Locale
 import com.luc4n3x.levyra.domain.HighQualityAudioMode
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings as SharedStrings
 
@@ -255,21 +256,6 @@ internal fun equalizerPresetLabel(preset: EqualizerPreset): String {
     }
 }
 
-private fun audioDeviceDetails(device: AudioOutputDevice): String = buildList {
-    device.currentSampleRateHz.takeIf { it > 0 }?.let { add(formatAudioSampleRate(it)) }
-    device.bitDepth.takeIf { it > 0 }?.let { depth ->
-        add("$depth-bit ${if (device.floatFormat) "float" else "integer"}")
-    }
-}.joinToString(" · ")
-
-private fun formatAudioSampleRate(rateHz: Int): String {
-    if (rateHz <= 0) return ""
-    val value = String.format(Locale.ROOT, "%.2f", rateHz / 1000.0)
-        .trimEnd('0')
-        .trimEnd('.')
-    return "$value kHz"
-}
-
 private val SettingsGlow = Color(0xFF6E7F9E)
 private val SettingsGlowWarm = Color(0xFF9E7F8E)
 
@@ -430,6 +416,7 @@ private fun SettingsPrimaryPages(
                 body = strings.settingsAudioOutputBody
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val extras = DesktopExtras.forTag(strings.languageCode)
                     val selectedDevice = audioOutputDevices.firstOrNull { it.id == settings.audioOutputDeviceId }
                     val options = buildList {
                         add(
@@ -439,7 +426,7 @@ private fun SettingsPrimaryPages(
                             )
                         )
                         audioOutputDevices.forEach { device ->
-                            add(LevyraOption(id = device.id, label = device.label, supporting = audioDeviceDetails(device)))
+                            add(LevyraOption(id = device.id, label = device.label, supporting = audioDeviceDetails(device, extras.audioOutputAirPlay)))
                         }
                         if (
                             settings.audioOutputDeviceId.isNotEmpty() &&
@@ -472,7 +459,6 @@ private fun SettingsPrimaryPages(
                         }
                     }
                     if (DesktopPlatform.isMac) {
-                        val extras = DesktopExtras.forTag(strings.languageCode)
                         SettingsToggle(
                             title = extras.audioOutputExclusive,
                             body = extras.audioOutputExclusiveBody,
@@ -499,7 +485,7 @@ private fun SettingsPrimaryPages(
                                 }
                             )
                             Text(
-                                text = audioDeviceDetails(selectedDevice),
+                                text = audioDeviceDetails(selectedDevice, extras.audioOutputAirPlay),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

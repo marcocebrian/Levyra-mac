@@ -50,6 +50,8 @@ import kotlinx.coroutines.withContext
 import okio.Path.Companion.toOkioPath
 import java.awt.Color
 import java.awt.Dimension
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import javax.swing.UIManager
 
 fun main(args: Array<String>) {
@@ -312,14 +314,31 @@ fun main(args: Array<String>) {
 
             DisposableEffect(window, darkWindow) {
                 window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+                val stylingListener = if (DesktopPlatform.isMac) {
+                    object : ComponentAdapter() {
+                        override fun componentShown(event: ComponentEvent) {
+                            MacWindowStyling.apply(window, darkWindow)
+                        }
+                    }.also(window::addComponentListener)
+                } else {
+                    null
+                }
                 if (DesktopPlatform.isMac) {
+                    window.rootPane?.apply {
+                        putClientProperty("apple.awt.fullWindowContent", true)
+                        putClientProperty("apple.awt.transparentTitleBar", true)
+                        putClientProperty("apple.awt.windowTitleVisible", false)
+                    }
                     MacWindowStyling.apply(window, darkWindow)
                     window.background = Color(LevyraChrome.caption(darkWindow))
                     window.rootPane?.background = window.background
                 } else {
                     WindowsWindowStyling.apply(window, darkWindow)
                 }
-                onDispose { persistWindow() }
+                onDispose {
+                    stylingListener?.let(window::removeComponentListener)
+                    persistWindow()
+                }
             }
 
             LaunchedEffect(restorePulse, windowVisible) {
