@@ -81,6 +81,8 @@ class VlcAudioPlayer private constructor(
     private val released = AtomicBoolean(false)
     private val replacementGuard = MediaReplacementGuard()
     private val bridgeLock = Any()
+    private val outputLock = Any()
+    private val pendingAutoRateStart = AtomicBoolean(false)
     private val eventFlow = MutableSharedFlow<PlayerEvent>(
         replay = 0,
         extraBufferCapacity = 128
@@ -105,10 +107,25 @@ class VlcAudioPlayer private constructor(
     private var streamBridge: YoutubeLocalStreamBridge? = null
 
     @Volatile
-    private var selectedOutputDeviceId: String = AudioOutputDevice.SYSTEM_DEFAULT_ID
+    private var selectedOutputConfiguration = AudioOutputConfiguration()
 
     @Volatile
-    private var appliedOutputDeviceId: String? = null
+    private var appliedOutputConfiguration: AudioOutputConfiguration? = null
+
+    @Volatile
+    private var macAudioDevices: List<MacAudioDevice> = emptyList()
+
+    @Volatile
+    private var exclusiveDeviceUid: String? = null
+
+    @Volatile
+    private var sourceSampleRateHz: Int = 0
+
+    @Volatile
+    private var companionPlayer: Boolean = false
+
+    @Volatile
+    private var outputStatus = AudioOutputStatus()
 
     override val events: SharedFlow<PlayerEvent> = eventFlow.asSharedFlow()
 
@@ -133,11 +150,14 @@ class VlcAudioPlayer private constructor(
                 replacementGuard.opened()
                 requestedPaused = false
                 playbackStarted = true
+                matchSourceSampleRate(mediaPlayer, applyRate = false)
                 emit(PlayerEvent.Playing)
             }
 
             override fun paused(mediaPlayer: MediaPlayer) {
                 if (shouldIgnoreReplacementEvent(mediaPlayer)) return
+                if (pendingAutoRateStart.get()) return
+                matchSourceSampleRate(mediaPlayer, applyRate = false)
                 requestedPaused = true
                 emit(PlayerEvent.Paused)
             }
@@ -155,6 +175,7 @@ class VlcAudioPlayer private constructor(
                 requestedPaused = false
                 playbackStarted = false
                 closeBridgeSession(finishedUrl)
+                releaseAndRestoreExclusiveOutput()
                 emit(if (failure == null) PlayerEvent.Finished else PlayerEvent.Failed(failure))
             }
 
@@ -171,6 +192,7 @@ class VlcAudioPlayer private constructor(
                 requestedPaused = false
                 playbackStarted = false
                 closeBridgeSession(failedUrl)
+                releaseAndRestoreExclusiveOutput()
                 emit(PlayerEvent.Failed(reason))
             }
 
@@ -195,9 +217,7 @@ class VlcAudioPlayer private constructor(
         playbackStarted = false
         resetTimeThrottle(startAtMs)
         pushOutputDevice()
-        val started = runCatching {
-            mediaPlayer.media().play(playbackUrl, *mediaOptions(playbackUrl, startAtMs))
-        }.getOrDefault(false)
+        val started = startMedia(playbackUrl, startAtMs, startPaused = false)
         if (!started) {
             loadedUrl = ""
             closeBridgeSession(playbackUrl)
@@ -214,9 +234,7 @@ class VlcAudioPlayer private constructor(
         playbackStarted = false
         resetTimeThrottle(startAtMs)
         pushOutputDevice()
-        val started = runCatching {
-            mediaPlayer.media().startPaused(playbackUrl, *mediaOptions(playbackUrl, startAtMs))
-        }.getOrDefault(false)
+        val started = startMedia(playbackUrl, startAtMs, startPaused = true)
         if (!started) {
             loadedUrl = ""
             requestedPaused = false
@@ -227,6 +245,10 @@ class VlcAudioPlayer private constructor(
 
     override fun startPrepared(): Boolean {
         if (released.get()) return false
+        if (companionPlayer && selectedOutputConfiguration.sampleRateHz == 0 && sourceSampleRateHz > 0) {
+            applySourceSampleRate(sourceSampleRateHz)
+        }
+        matchSourceSampleRate(mediaPlayer, applyRate = false)
         val started = runCatching {
             mediaPlayer.controls().start()
         }.getOrDefault(false)
@@ -247,7 +269,8 @@ class VlcAudioPlayer private constructor(
         val retained = sharedFactory.retain() ?: return null
         return runCatching {
             VlcAudioPlayer(retained, nativePath).also { companion ->
-                companion.applyOutputDevice(selectedOutputDeviceId)
+                companion.companionPlayer = true
+                companion.applyOutputConfiguration(selectedOutputConfiguration)
             }
         }.getOrElse {
             retained.release()
@@ -273,6 +296,7 @@ class VlcAudioPlayer private constructor(
     override fun resume() {
         if (released.get()) return
         requestedPaused = false
+        matchSourceSampleRate(mediaPlayer, applyRate = false)
         mediaPlayer.controls().setPause(false)
     }
 
@@ -288,7 +312,11 @@ class VlcAudioPlayer private constructor(
         loadedUrl = ""
         requestedPaused = false
         playbackStarted = false
+        val releaseUid = exclusiveDeviceUid
+        val restoreRate = releaseExclusiveOutput()
+        settleExclusiveRelease(restoreRate)
         mediaPlayer.controls().stop()
+        restoreExclusiveSampleRate(releaseUid, restoreRate)
         closeBridgeSession(stoppedUrl)
     }
 
@@ -328,7 +356,8 @@ class VlcAudioPlayer private constructor(
 
     override fun outputDevices(): List<AudioOutputDevice> {
         if (released.get()) return emptyList()
-        val devices = runCatching {
+        val nativeDevices = refreshMacAudioDevices()
+        val vlcDevices = runCatching {
             sharedFactory.factory.audio().audioOutputs().flatMap { output ->
                 output.devices.map { device ->
                     AudioOutputDevice.create(
@@ -339,20 +368,44 @@ class VlcAudioPlayer private constructor(
                 }
             }
         }.getOrDefault(emptyList())
-        return AudioOutputDevice.sanitize(devices)
+        if (nativeDevices.isEmpty()) return AudioOutputDevice.sanitize(vlcDevices)
+        val enriched = vlcDevices.map { device ->
+            val native = nativeDevices.firstOrNull { it.uid == device.deviceId }
+                ?: nativeDevices.firstOrNull { it.name.equals(device.label, ignoreCase = true) }
+                ?: nativeDevices.firstOrNull { it.label.equals(device.label, ignoreCase = true) }
+            if (native == null) device else device.withMacAudioDevice(native)
+        }
+        val knownIds = enriched.mapTo(HashSet()) { it.coreAudioUid }
+        val missing = nativeDevices.filterNot { it.uid in knownIds }.map { native ->
+            AudioOutputDevice.create(
+                outputName = "auhal",
+                deviceId = native.uid,
+                label = native.label
+            ).withMacAudioDevice(native)
+        }
+        return AudioOutputDevice.sanitize(enriched + missing)
     }
 
     override fun applyOutputDevice(deviceId: String) {
+        applyOutputConfiguration(selectedOutputConfiguration.copy(deviceId = deviceId))
+    }
+
+    override fun applyOutputConfiguration(configuration: AudioOutputConfiguration) {
         if (released.get()) return
-        val target = deviceId.trim()
-        if (selectedOutputDeviceId == target && appliedOutputDeviceId == target) return
-        selectedOutputDeviceId = target
+        val normalized = configuration.copy(
+            deviceId = configuration.deviceId.trim(),
+            sampleRateHz = DesktopSettings.normalizeAudioOutputSampleRate(configuration.sampleRateHz)
+        )
+        if (selectedOutputConfiguration == normalized && appliedOutputConfiguration == normalized) return
+        selectedOutputConfiguration = normalized
         if (loadedUrl.isBlank()) {
             pushOutputDevice()
             return
         }
         restartLoadedMediaForOutputChange()
     }
+
+    override fun currentOutputStatus(): AudioOutputStatus = outputStatus
 
     override fun setSpeed(speed: Float): Boolean {
         if (released.get()) return false
@@ -373,6 +426,12 @@ class VlcAudioPlayer private constructor(
         val closingUrl = loadedUrl
         loadedUrl = ""
         closeBridgeSession(closingUrl)
+        pendingAutoRateStart.set(false)
+        val releaseUid = exclusiveDeviceUid
+        val restoreRate = releaseExclusiveOutput(updateStatus = false)
+        settleExclusiveRelease(restoreRate)
+        runCatching { mediaPlayer.controls().stop() }
+        restoreExclusiveSampleRate(releaseUid, restoreRate)
         runCatching { mediaPlayer.release() }
         val closingBridge = synchronized(bridgeLock) {
             streamBridge.also { streamBridge = null }
@@ -391,16 +450,14 @@ class VlcAudioPlayer private constructor(
         val resumePaused = requestedPaused
         replacementGuard.begin()
         playbackStarted = false
+        val releaseUid = exclusiveDeviceUid
+        val restoreRate = releaseExclusiveOutput(updateStatus = false)
+        settleExclusiveRelease(restoreRate)
         runCatching { mediaPlayer.controls().stop() }
+        restoreExclusiveSampleRate(releaseUid, restoreRate)
         pushOutputDevice()
         resetTimeThrottle(resumeAtMs)
-        val restarted = runCatching {
-            if (resumePaused) {
-                mediaPlayer.media().startPaused(url, *mediaOptions(url, resumeAtMs))
-            } else {
-                mediaPlayer.media().play(url, *mediaOptions(url, resumeAtMs))
-            }
-        }.getOrDefault(false)
+        val restarted = startMedia(url, resumeAtMs, startPaused = resumePaused)
         if (!restarted) {
             loadedUrl = ""
             requestedPaused = false
@@ -427,16 +484,209 @@ class VlcAudioPlayer private constructor(
         emit(PlayerEvent.TimeChanged(positionMs))
     }
 
-    private fun pushOutputDevice() {
-        if (released.get()) return
-        val selection = AudioOutputDevice.fromPersistedId(selectedOutputDeviceId)
-        runCatching {
-            mediaPlayer.audio().setOutputDevice(
-                selection.outputName.ifEmpty { null },
-                selection.deviceId.ifEmpty { null }
-            )
-            appliedOutputDeviceId = selectedOutputDeviceId
+    private fun startMedia(url: String, startAtMs: Long, startPaused: Boolean): Boolean {
+        val autoRate = shouldAutoMatchSourceRate()
+        pendingAutoRateStart.set(autoRate)
+        val options = mediaOptions(url, startAtMs)
+        if (autoRate) runCatching { mediaPlayer.audio().setOutput("adummy") }
+        val started = runCatching {
+            if (startPaused || autoRate) {
+                mediaPlayer.media().startPaused(url, *options)
+            } else {
+                mediaPlayer.media().play(url, *options)
+            }
+        }.getOrDefault(false)
+        if (!started) {
+            pendingAutoRateStart.set(false)
+            releaseAndRestoreExclusiveOutput()
+            return false
         }
+        if (autoRate) {
+            for (attempt in 0 until AUTO_RATE_RETRY_COUNT) {
+                if (matchSourceSampleRate(mediaPlayer, applyRate = !(companionPlayer && startPaused))) break
+                Thread.sleep(AUTO_RATE_RETRY_DELAY_MS)
+            }
+            pushOutputDevice(allowExclusive = exclusiveDeviceUid != null)
+            pendingAutoRateStart.set(false)
+            if (!startPaused) {
+                requestedPaused = false
+                runCatching { mediaPlayer.controls().start() }
+            } else {
+                requestedPaused = true
+            }
+        }
+        return true
+    }
+
+    private fun shouldAutoMatchSourceRate(): Boolean =
+        exclusiveDeviceUid != null && selectedOutputConfiguration.sampleRateHz == 0
+
+    private fun matchSourceSampleRate(player: MediaPlayer, applyRate: Boolean = true): Boolean {
+        val uid = exclusiveDeviceUid ?: return true
+        val sourceRate = runCatching {
+            player.media().info().audioTracks().firstOrNull()?.rate() ?: 0
+        }.getOrDefault(0)
+        if (sourceRate <= 0) return selectedOutputConfiguration.sampleRateHz > 0
+        sourceSampleRateHz = sourceRate
+        if (applyRate && selectedOutputConfiguration.sampleRateHz == 0 && !applySourceSampleRate(sourceRate)) {
+            return true
+        }
+        publishOutputStatus(
+            exclusiveActive = true,
+            deviceSampleRateHz = MacExclusiveOutputLease.currentSampleRate(uid),
+            fallback = AudioOutputFallback.NONE
+        )
+        return true
+    }
+
+    private fun applySourceSampleRate(sourceRate: Int): Boolean {
+        val uid = exclusiveDeviceUid ?: return false
+        val device = macAudioDevices.firstOrNull { it.uid == uid }
+        if (device == null || sourceRate !in device.sampleRatesHz) {
+            fallbackFromExclusiveOutput(AudioOutputFallback.SAMPLE_RATE_UNSUPPORTED)
+            return false
+        }
+        val status = MacExclusiveOutputLease.setSampleRate(uid, sourceRate)
+        if (status != 0) {
+            fallbackFromExclusiveOutput(AudioOutputFallback.SAMPLE_RATE_UNSUPPORTED)
+            return false
+        }
+        return true
+    }
+
+    private fun fallbackFromExclusiveOutput(reason: AudioOutputFallback) {
+        releaseAndRestoreExclusiveOutput(updateStatus = false)
+        publishOutputStatus(
+            exclusiveActive = false,
+            deviceSampleRateHz = 0,
+            fallback = reason
+        )
+    }
+
+    private fun pushOutputDevice(allowExclusive: Boolean = true) {
+        if (released.get()) return
+        synchronized(outputLock) {
+            if (released.get()) return
+            val configuration = if (allowExclusive) selectedOutputConfiguration else selectedOutputConfiguration.copy(exclusive = false)
+            val selection = AudioOutputDevice.fromPersistedId(configuration.deviceId)
+            val nativeDevices = macAudioDevices.ifEmpty { refreshMacAudioDevices() }
+            var native = nativeDevices.firstOrNull { it.uid == selection.deviceId }
+                ?: nativeDevices.firstOrNull { it.name.equals(selection.label, ignoreCase = true) }
+            if (native == null && configuration.deviceId.isNotBlank()) {
+                val uid = outputDevices().firstOrNull { it.id == configuration.deviceId }?.coreAudioUid
+                native = nativeDevices.firstOrNull { it.uid == uid }
+            }
+            runCatching {
+                mediaPlayer.audio().setOutputDevice(
+                    selection.outputName.ifEmpty { null },
+                    selection.deviceId.ifEmpty { null }
+                )
+            }
+            val desiredUid = native?.takeIf { !it.builtInSpeaker }?.uid.takeIf { configuration.exclusive }
+            if (exclusiveDeviceUid != null && exclusiveDeviceUid != desiredUid) {
+                val previousUid = exclusiveDeviceUid
+                val restoreRate = releaseExclusiveOutput(updateStatus = false)
+                restoreExclusiveSampleRate(previousUid, restoreRate)
+            }
+            var active = false
+            var deviceRate = 0
+            var fallback = AudioOutputFallback.NONE
+            if (configuration.exclusive) {
+                when {
+                    native == null -> fallback = if (MacAudioOutput.isAvailable) {
+                        AudioOutputFallback.DEVICE_NOT_FOUND
+                    } else {
+                        AudioOutputFallback.NATIVE_UNAVAILABLE
+                    }
+
+                    native.builtInSpeaker -> fallback = AudioOutputFallback.EXCLUSIVE_UNSUPPORTED
+
+                    exclusiveDeviceUid == native.uid && MacExclusiveOutputLease.isLeased(native.uid) -> {
+                        val status = if (configuration.sampleRateHz > 0) {
+                            MacExclusiveOutputLease.setSampleRate(native.uid, configuration.sampleRateHz)
+                        } else {
+                            0
+                        }
+                        if (status == 0) {
+                            active = true
+                            deviceRate = MacExclusiveOutputLease.currentSampleRate(native.uid)
+                        } else {
+                            fallback = AudioOutputFallback.SAMPLE_RATE_UNSUPPORTED
+                            releaseExclusiveOutput(updateStatus = false)
+                        }
+                    }
+
+                    else -> {
+                        val status = MacExclusiveOutputLease.acquire(native, configuration.sampleRateHz)
+                        if (status == 0) {
+                            exclusiveDeviceUid = native.uid
+                            active = true
+                            deviceRate = MacExclusiveOutputLease.currentSampleRate(native.uid)
+                        } else {
+                            fallback = AudioOutputFallback.EXCLUSIVE_UNSUPPORTED
+                        }
+                    }
+                }
+            }
+            appliedOutputConfiguration = configuration
+            publishOutputStatus(
+                active,
+                deviceRate,
+                if (!allowExclusive && outputStatus.fallback != AudioOutputFallback.NONE) outputStatus.fallback else fallback
+            )
+        }
+    }
+
+    private fun refreshMacAudioDevices(): List<MacAudioDevice> {
+        val devices = MacAudioOutput.devices()
+        macAudioDevices = devices
+        return devices
+    }
+
+    private fun publishOutputStatus(
+        exclusiveActive: Boolean,
+        deviceSampleRateHz: Int,
+        fallback: AudioOutputFallback
+    ) {
+        val status = AudioOutputStatus(
+            configuration = selectedOutputConfiguration,
+            exclusiveActive = exclusiveActive,
+            deviceSampleRateHz = deviceSampleRateHz,
+            sourceSampleRateHz = sourceSampleRateHz,
+            fallback = fallback
+        )
+        if (outputStatus == status) return
+        outputStatus = status
+        emit(PlayerEvent.OutputConfigured(status))
+    }
+
+    private fun releaseExclusiveOutput(updateStatus: Boolean = true): Int {
+        val uid = synchronized(outputLock) { exclusiveDeviceUid.also { exclusiveDeviceUid = null } } ?: return 0
+        val restoreRate = MacExclusiveOutputLease.deactivate(uid)
+        if (updateStatus) {
+            publishOutputStatus(
+                exclusiveActive = false,
+                deviceSampleRateHz = 0,
+                fallback = AudioOutputFallback.NONE
+            )
+        }
+        return restoreRate
+    }
+
+    private fun releaseAndRestoreExclusiveOutput(updateStatus: Boolean = true) {
+        val uid = exclusiveDeviceUid
+        val restoreRate = releaseExclusiveOutput(updateStatus)
+        restoreExclusiveSampleRate(uid, restoreRate)
+    }
+
+    private fun restoreExclusiveSampleRate(uid: String?, sampleRateHz: Int) {
+        if (uid != null && sampleRateHz > 0) {
+            MacAudioOutput.restoreSampleRate(uid, sampleRateHz)
+        }
+    }
+
+    private fun settleExclusiveRelease(sampleRateHz: Int) {
+        if (sampleRateHz > 0) Thread.sleep(EXCLUSIVE_RELEASE_SETTLE_MS)
     }
 
     private fun resetTimeThrottle(positionMs: Long) {
@@ -465,6 +715,8 @@ class VlcAudioPlayer private constructor(
     }
 
     private fun beginMediaReplacement() {
+        pendingAutoRateStart.set(false)
+        sourceSampleRateHz = 0
         val previousUrl = loadedUrl
         val previousBridgeUrl = activeBridgeUrl
         if (previousUrl.isNotBlank()) {
@@ -472,8 +724,12 @@ class VlcAudioPlayer private constructor(
             loadedUrl = ""
             requestedPaused = false
             playbackStarted = false
+            val releaseUid = exclusiveDeviceUid
+            val restoreRate = releaseExclusiveOutput(updateStatus = false)
+            settleExclusiveRelease(restoreRate)
             runCatching { mediaPlayer.controls().stop() }
             runCatching { mediaPlayer.media().reset() }
+            restoreExclusiveSampleRate(releaseUid, restoreRate)
             closeBridgeSession(previousUrl)
         }
         if (previousBridgeUrl != previousUrl) closeBridgeSession(previousBridgeUrl)
@@ -550,6 +806,9 @@ class VlcAudioPlayer private constructor(
         private const val TIME_EVENT_INTERVAL_MS = 200L
         private const val FORCE_TIME_EVENT_DELTA_MS = 1_000L
         private const val NANOS_PER_MILLISECOND = 1_000_000L
+        private const val EXCLUSIVE_RELEASE_SETTLE_MS = 250L
+        private const val AUTO_RATE_RETRY_COUNT = 20
+        private const val AUTO_RATE_RETRY_DELAY_MS = 50L
 
         private val FACTORY_ARGUMENTS = arrayOf(
             "--intf=dummy",
@@ -574,7 +833,7 @@ class VlcAudioPlayer private constructor(
                 )
             }
             val factory = try {
-                MediaPlayerFactory(*FACTORY_ARGUMENTS)
+                MediaPlayerFactory(*VlcNativeLocator.factoryArguments(FACTORY_ARGUMENTS, discovery.pluginsDirectory))
             } catch (error: Throwable) {
                 throw AudioPlayerUnavailableException(
                     "Impossibile inizializzare libvlc da ${discovery.path}: ${error.message.orEmpty()}",

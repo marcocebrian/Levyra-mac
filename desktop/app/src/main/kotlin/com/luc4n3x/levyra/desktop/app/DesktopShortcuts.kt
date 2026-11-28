@@ -5,6 +5,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -33,17 +34,19 @@ object DesktopShortcuts {
     fun resolve(
         key: Key,
         ctrl: Boolean = false,
+        meta: Boolean = false,
         shift: Boolean = false,
         alt: Boolean = false,
         textInputFocused: Boolean = false
     ): ShortcutAction? {
         if (alt) return null
         MEDIA_ACTIONS[key]?.let { return it }
-        if (textInputFocused && !ctrl) return null
+        val primary = ctrl || meta
+        if (textInputFocused && !primary) return null
         return when {
-            ctrl && shift -> if (key == Key.M) ShortcutAction.TOGGLE_MINI_PLAYER else null
+            primary && shift -> if (key == Key.M) ShortcutAction.TOGGLE_MINI_PLAYER else null
             shift -> null
-            ctrl -> CTRL_ACTIONS[key]
+            primary -> CTRL_ACTIONS[key]
             else -> UNMODIFIED_ACTIONS[key]
         }
     }
@@ -53,6 +56,7 @@ object DesktopShortcuts {
         return resolve(
             key = event.key,
             ctrl = event.isCtrlPressed,
+            meta = event.isMetaPressed,
             shift = event.isShiftPressed,
             alt = event.isAltPressed,
             textInputFocused = textInputFocused

@@ -166,6 +166,8 @@ data class DesktopSettings(
     val playbackSpeed: Float = DEFAULT_SPEED,
     val vlcDirectory: String = "",
     val audioOutputDeviceId: String = "",
+    val exclusiveAudioOutput: Boolean = false,
+    val audioOutputSampleRateHz: Int = 0,
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val chartCountry: String = "",
     val outputLatencyOffsetMs: Int = 0
@@ -191,6 +193,7 @@ data class DesktopSettings(
         crossfadeMs = normalizeCrossfade(crossfadeMs),
         vlcDirectory = vlcDirectory.trim(),
         audioOutputDeviceId = audioOutputDeviceId.trim().take(MAX_OUTPUT_DEVICE_ID_LENGTH),
+        audioOutputSampleRateHz = normalizeAudioOutputSampleRate(audioOutputSampleRateHz),
         equalizer = equalizer.sanitized(),
         outputLatencyOffsetMs = outputLatencyOffsetMs.coerceIn(-MAX_OUTPUT_LATENCY_OFFSET_MS, MAX_OUTPUT_LATENCY_OFFSET_MS)
     )
@@ -199,6 +202,13 @@ data class DesktopSettings(
         const val MAX_DISPLAY_NAME_LENGTH = 40
         const val MAX_OUTPUT_LATENCY_OFFSET_MS = 5_000
         const val MAX_OUTPUT_DEVICE_ID_LENGTH = 512
+        val AUDIO_OUTPUT_SAMPLE_RATES = listOf(
+            22_050, 32_000, 44_100, 48_000, 64_000, 88_200, 96_000, 128_000,
+            176_400, 192_000, 256_000, 352_800, 384_000, 512_000, 768_000
+        )
+
+        fun normalizeAudioOutputSampleRate(value: Int): Int =
+            value.takeIf { it in AUDIO_OUTPUT_SAMPLE_RATES } ?: 0
         const val MIN_SPEED = 0.5f
         const val MAX_SPEED = 2f
         const val DEFAULT_SPEED = 1f

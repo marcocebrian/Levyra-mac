@@ -1,0 +1,30 @@
+-keep class coil3.** { *; }
+-keep interface coil3.util.FetcherServiceLoaderTarget { *; }
+-keep interface com.luc4n3x.levyra.desktop.app.MacWindowLibrary { *; }
+-keep class com.luc4n3x.levyra.desktop.app.MacNowPlayingLibrary { *; }
+-keep class com.luc4n3x.levyra.desktop.app.MacNowPlayingService** { *; }
+-keep class com.luc4n3x.levyra.data.hqaudio.lossless.LosslessProviderSupport** { *; }
+-keep interface com.luc4n3x.levyra.desktop.app.NowPlayingCommandCallback { *; }
+-keep class com.sun.jna.** { *; }
+-keep class uk.co.caprica.vlcj.** { *; }
+-keep class org.slf4j.** { *; }
+-keepclassmembers class * extends com.sun.jna.Structure { *; }
+-keepclassmembers class * implements com.sun.jna.Library { *; }
+-keepclassmembers class * implements com.sun.jna.Callback { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault
+
+-dontwarn android.**
+-dontwarn com.luc4n3x.levyra.data.hqaudio.lossless.LosslessProviderSupport$Companion
+-dontwarn com.luc4n3x.levyra.data.hqaudio.**
+-dontwarn com.google.re2j.**
+-dontwarn com.google.protobuf.Android
+-dontwarn com.jetbrains.**
+-dontwarn com.oracle.svm.**
+-dontwarn com.sun.awt.AWTUtilities
+-dontwarn libcore.io.Memory
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.freedesktop.dbus.**
+-dontwarn org.graalvm.nativeimage.**
+-dontwarn org.openjsse.**
+-dontwarn org.robolectric.Robolectric

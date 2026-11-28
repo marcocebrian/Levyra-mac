@@ -35,7 +35,7 @@ object VlcMp3Transcoder {
                 throw IOException("Runtime VLC non trovato: impossibile convertire il download in MP3")
             }
 
-            val factory = MediaPlayerFactory(*FACTORY_ARGUMENTS)
+            val factory = MediaPlayerFactory(*VlcNativeLocator.factoryArguments(FACTORY_ARGUMENTS, discovery.pluginsDirectory))
             val player = factory.mediaPlayers().newMediaPlayer()
             val completion = CompletableDeferred<Unit>()
             val succeeded = AtomicBoolean(false)

@@ -45,6 +45,25 @@ class AudioOutputDeviceTest {
     }
 
     @Test
+    fun macAudioMetadataIsPreservedAndNormalized() {
+        val device = AudioOutputDevice.create("auhal", "DAC-UID", "External DAC").copy(
+            coreAudioUid = " DAC-UID ",
+            sampleRatesHz = listOf(96_000, 44_100, 96_000, 48_000, 0),
+            currentSampleRateHz = 48_000,
+            bitDepth = 24,
+            floatFormat = false,
+            exclusiveSupported = false
+        )
+        val sanitized = AudioOutputDevice.sanitize(listOf(device)).single()
+        assertEquals("DAC-UID", sanitized.coreAudioUid)
+        assertEquals(listOf(44_100, 48_000, 96_000), sanitized.sampleRatesHz)
+        assertEquals(48_000, sanitized.currentSampleRateHz)
+        assertEquals(24, sanitized.bitDepth)
+        assertEquals(false, sanitized.floatFormat)
+        assertEquals(false, sanitized.exclusiveSupported)
+    }
+
+    @Test
     fun systemDefaultIdentifierIsEmpty() {
         assertEquals("", AudioOutputDevice.SYSTEM_DEFAULT_ID)
     }

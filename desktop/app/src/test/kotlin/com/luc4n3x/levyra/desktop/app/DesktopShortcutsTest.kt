@@ -69,6 +69,18 @@ class DesktopShortcutsTest {
     }
 
     @Test
+    fun `command key mirrors desktop modifier shortcuts`() {
+        assertEquals(ShortcutAction.NEXT, DesktopShortcuts.resolve(Key.DirectionRight, meta = true))
+        assertEquals(ShortcutAction.VOLUME_UP, DesktopShortcuts.resolve(Key.DirectionUp, meta = true))
+        assertEquals(ShortcutAction.TOGGLE_MUTE, DesktopShortcuts.resolve(Key.M, meta = true))
+        assertEquals(
+            ShortcutAction.TOGGLE_MINI_PLAYER,
+            DesktopShortcuts.resolve(Key.M, meta = true, shift = true)
+        )
+        assertEquals(ShortcutAction.OPEN_SEARCH, DesktopShortcuts.resolve(Key.K, meta = true, textInputFocused = true))
+    }
+
+    @Test
     fun `text field focus still allows modifier and hardware shortcuts`() {
         assertEquals(
             ShortcutAction.NEXT,

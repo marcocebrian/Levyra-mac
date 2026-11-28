@@ -18,7 +18,9 @@ import com.luc4n3x.levyra.desktop.core.storage.SessionStore
 import com.luc4n3x.levyra.desktop.core.storage.SettingsStore
 import com.luc4n3x.levyra.desktop.core.stream.ResolvedAudio
 import com.luc4n3x.levyra.desktop.core.stream.StreamResolver
+import com.luc4n3x.levyra.desktop.player.AudioOutputConfiguration
 import com.luc4n3x.levyra.desktop.player.AudioOutputDevice
+import com.luc4n3x.levyra.desktop.player.AudioOutputStatus
 import com.luc4n3x.levyra.desktop.player.AudioPlayer
 import com.luc4n3x.levyra.desktop.player.AudioPlayerUnavailableException
 import com.luc4n3x.levyra.desktop.player.CrossfadePlanner
@@ -93,6 +95,7 @@ class PlaybackController(
     val seekEvents = seekFlow.asSharedFlow()
     private val outputDevicesState = MutableStateFlow<List<AudioOutputDevice>>(emptyList())
     private val outputDeviceMissingState = MutableStateFlow(false)
+    private val outputStatusState = MutableStateFlow(AudioOutputStatus())
 
     private val playerScope = CoroutineScope(scope.coroutineContext + SupervisorJob())
     private val transitionLock = Any()
@@ -130,6 +133,7 @@ class PlaybackController(
     val messages: SharedFlow<String> = messageFlow.asSharedFlow()
     val audioOutputDevices: StateFlow<List<AudioOutputDevice>> = outputDevicesState.asStateFlow()
     val audioOutputDeviceMissing: StateFlow<Boolean> = outputDeviceMissingState.asStateFlow()
+    val audioOutputStatus: StateFlow<AudioOutputStatus> = outputStatusState.asStateFlow()
 
     init {
         playerScope.launch {
@@ -152,13 +156,20 @@ class PlaybackController(
         }
         playerScope.launch {
             settingsStore.settings
-                .map { it.audioOutputDeviceId }
+                .map {
+                    AudioOutputConfiguration(
+                        deviceId = it.audioOutputDeviceId,
+                        exclusive = it.exclusiveAudioOutput,
+                        sampleRateHz = it.audioOutputSampleRateHz
+                    )
+                }
                 .distinctUntilChanged()
-                .collect { deviceId ->
+                .collect { configuration ->
                     cancelTransition()
                     outputDeviceMissingState.value = false
-                    player?.applyOutputDevice(deviceId)
-                    companionPlayer?.applyOutputDevice(deviceId)
+                    player?.applyOutputConfiguration(configuration)
+                    companionPlayer?.applyOutputConfiguration(configuration)
+                    outputStatusState.value = player?.currentOutputStatus() ?: AudioOutputStatus(configuration)
                 }
         }
         playerScope.launch {
@@ -187,6 +198,7 @@ class PlaybackController(
             if (devices.isNotEmpty()) {
                 outputDevicesState.value = devices
                 outputDeviceMissingState.value = isSelectedOutputDeviceMissing(devices)
+                outputStatusState.value = active.currentOutputStatus()
             }
         }
     }
@@ -784,7 +796,7 @@ class PlaybackController(
             companion.setMuted(internalState.value.muted)
             val equalizer = settings.equalizer
             companion.applyEqualizer(equalizer.enabled, equalizer.preamp, equalizer.amps)
-            companion.applyOutputDevice(effectiveOutputDeviceId(settings.audioOutputDeviceId))
+            companion.applyOutputConfiguration(effectiveOutputConfiguration())
             companion.setSpeed(DesktopSettings.normalizeSpeed(settings.playbackSpeed))
             published = synchronized(transitionLock) {
                 if (
@@ -990,6 +1002,7 @@ class PlaybackController(
         runCatching { outgoing?.stop() }
         outgoing?.setVolume(internalState.value.volume)
         observeEvents(incoming)
+        outputStatusState.value = incoming.currentOutputStatus()
         incoming.setVolume(internalState.value.volume)
         incoming.setMuted(internalState.value.muted)
         applySpeed(settingsStore.current.playbackSpeed, incoming)
@@ -1166,7 +1179,7 @@ class PlaybackController(
             startOutputDeviceWatch()
             val equalizer = settingsStore.current.equalizer
             created.applyEqualizer(equalizer.enabled, equalizer.preamp, equalizer.amps)
-            created.applyOutputDevice(settingsStore.current.audioOutputDeviceId)
+            created.applyOutputConfiguration(selectedOutputConfiguration())
             applySpeed(settingsStore.current.playbackSpeed, created)
             internalState.update { state -> state.copy(unavailableReason = "") }
             created
@@ -1236,6 +1249,21 @@ class PlaybackController(
             is PlayerEvent.LengthChanged -> if (event.durationMs > 0L) {
                 internalState.update { state -> state.copy(durationMs = event.durationMs) }
             }
+
+            is PlayerEvent.OutputConfigured -> {
+                outputStatusState.value = event.status
+                if (event.status.deviceSampleRateHz > 0) {
+                    outputDevicesState.update { devices ->
+                        devices.map { device ->
+                            if (device.id == event.status.configuration.deviceId) {
+                                device.copy(currentSampleRateHz = event.status.deviceSampleRateHz)
+                            } else {
+                                device
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1271,17 +1299,17 @@ class PlaybackController(
                         val missing = isSelectedOutputDeviceMissing(devices)
                         when {
                             missing && !wasMissing -> {
-                                active.applyOutputDevice(AudioOutputDevice.SYSTEM_DEFAULT_ID)
-                                companionPlayer?.applyOutputDevice(AudioOutputDevice.SYSTEM_DEFAULT_ID)
+                                active.applyOutputConfiguration(AudioOutputConfiguration())
+                                companionPlayer?.applyOutputConfiguration(AudioOutputConfiguration())
                             }
 
                             !missing && wasMissing -> {
-                                val selected = settingsStore.current.audioOutputDeviceId
-                                active.applyOutputDevice(selected)
-                                companionPlayer?.applyOutputDevice(selected)
+                                active.applyOutputConfiguration(selectedOutputConfiguration())
+                                companionPlayer?.applyOutputConfiguration(selectedOutputConfiguration())
                             }
                         }
                         outputDeviceMissingState.value = missing
+                        outputStatusState.value = active.currentOutputStatus()
                     }
                 }
                 delay(OUTPUT_DEVICE_POLL_MS)
@@ -1289,8 +1317,17 @@ class PlaybackController(
         }
     }
 
-    private fun effectiveOutputDeviceId(selected: String): String =
-        if (outputDeviceMissingState.value) AudioOutputDevice.SYSTEM_DEFAULT_ID else selected
+    private fun selectedOutputConfiguration(): AudioOutputConfiguration {
+        val settings = settingsStore.current
+        return AudioOutputConfiguration(
+            deviceId = settings.audioOutputDeviceId,
+            exclusive = settings.exclusiveAudioOutput,
+            sampleRateHz = settings.audioOutputSampleRateHz
+        )
+    }
+
+    private fun effectiveOutputConfiguration(): AudioOutputConfiguration =
+        if (outputDeviceMissingState.value) AudioOutputConfiguration() else selectedOutputConfiguration()
 
     private fun isSelectedOutputDeviceMissing(devices: List<AudioOutputDevice>): Boolean {
         val selected = settingsStore.current.audioOutputDeviceId

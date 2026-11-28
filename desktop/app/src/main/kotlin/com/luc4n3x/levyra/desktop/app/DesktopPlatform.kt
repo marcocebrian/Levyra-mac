@@ -6,9 +6,15 @@ import java.util.Locale
 
 internal object DesktopPlatform {
     val isLinux: Boolean = System.getProperty("os.name").orEmpty().startsWith("Linux", true)
-    val displayName: String = if (isLinux) "Linux" else "Windows"
+    val isMac: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", true)
+    val displayName: String = when {
+        isMac -> "macOS"
+        isLinux -> "Linux"
+        else -> "Windows"
+    }
 
     fun updateTarget(): DesktopUpdateTarget? {
+        if (isMac) return null
         val os = System.getProperty("os.name").orEmpty()
         val arch = System.getProperty("os.arch").orEmpty()
         val distribution = if (isLinux) runCatching { Files.readString(Path.of("/etc/os-release")) }.getOrDefault("") else ""
@@ -16,12 +22,26 @@ internal object DesktopPlatform {
     }
 }
 
-internal data class DesktopUpdateTarget(val tagPrefix: String, val platform: String, val extension: String) {
-    fun assetName(version: String): String = "LEVYRA-$platform-$version-x64.$extension"
+internal data class DesktopUpdateTarget(
+    val tagPrefix: String,
+    val platform: String,
+    val extension: String,
+    val arch: String = "x64"
+) {
+    fun assetName(version: String): String = "LEVYRA-$platform-$version-$arch.$extension"
 
     companion object {
         fun detect(os: String, arch: String, distribution: String = ""): DesktopUpdateTarget? {
-            if (arch.lowercase(Locale.ROOT) !in setOf("amd64", "x86_64")) return null
+            val normalizedArch = arch.lowercase(Locale.ROOT)
+            if (os.startsWith("Mac", true)) {
+                val macArch = when (normalizedArch) {
+                    "aarch64", "arm64" -> "arm64"
+                    "amd64", "x86_64" -> "x64"
+                    else -> return null
+                }
+                return DesktopUpdateTarget("desktop-mac-v", "macOS", "dmg", macArch)
+            }
+            if (normalizedArch !in setOf("amd64", "x86_64")) return null
             if (os.startsWith("Windows", true)) return DesktopUpdateTarget("desktop-v", "Windows", "msi")
             if (!os.startsWith("Linux", true)) return null
             val ids = distribution.lineSequence().filter { it.startsWith("ID=") || it.startsWith("ID_LIKE=") }
