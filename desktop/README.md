@@ -1,8 +1,25 @@
 # Levyra Desktop
 
-Levyra's shared desktop client for Windows and Linux, written in Kotlin with Compose Multiplatform.
+Levyra's shared desktop client for Windows, Linux and macOS, written in Kotlin with Compose Multiplatform.
 
 It shares the Android project's YouTube extractor (`third_party/LevyraExtractor`), reuses the same localization catalog, and plays audio through libvlc.
+
+## macOS
+
+The macOS target reuses the same `core`, `player`, UI and state owners as Windows and Linux. The native layer adds:
+
+- Apple Silicon and Intel DMG packaging with a multi-resolution Levyra icon;
+- bundled libVLC libraries and plugins, patched and signed for relocatable loading;
+- a native application menu bar and Command-key shortcuts;
+- light/dark NSWindow appearance that follows the selected Levyra theme;
+- Now Playing metadata and remote-command integration through a small Swift bridge;
+- Keychain-backed YouTube Music session encryption;
+- CoreAudio output-device enumeration with optional DAC hog mode, source-rate matching and native format reporting;
+- `levyra://` registration through `CFBundleURLTypes` and the macOS open-URI Apple Event handler.
+
+The release build enables ProGuard shrinking without obfuscation, uses the Metal Skiko renderer, and keeps native playback, artwork, downloads and persistence off the UI thread. Automatic updates remain disabled on macOS until signed and notarized release assets are published.
+
+In Settings → Audio, select a CoreAudio output device and enable **Exclusive DAC mode** when the device supports hog mode. Automatic rate matching reads the opened audio track and sets the DAC's nominal sample rate before switching VLC from its silent probe output to the selected device. The original rate is restored when exclusive playback ends. Devices or drivers that reject hog mode or the requested rate fall back to shared CoreAudio output. Built-in Mac speakers deliberately use shared output because hog mode can silence them. CoreAudio controls the device's native integer/float format; Levyra reports its bit depth but does not pretend to offer a separate bit-depth switch.
 
 ## Features
 
@@ -23,6 +40,7 @@ It shares the Android project's YouTube extractor (`third_party/LevyraExtractor`
 - Playback speed between 0.75x and 2x, applied to the current track and kept across sessions
 - Sleep timer with presets or end-of-track mode, with the remaining time shown in the player
 - System-wide media keys on Windows, so playback stays controllable from the tray or the background
+- Native macOS menu bar, Command shortcuts, Now Playing metadata and media-key controls
 - Full desktop player with a close action and direct offline-download control
 - Separate resizable mini player that can stay always on top
 - Single-instance protection: opening Levyra again brings the existing window to the foreground
@@ -102,7 +120,7 @@ Direct YouTube, YouTube Music, and `youtu.be` URLs are also accepted. When Levyr
 
 ## Windows Updates
 
-Android, Windows, and Linux read `levyraVersionName` in the root `gradle.properties`. Each GitHub release tagged `v<version>` hosts the APK and Desktop packages.
+Android, Windows, Linux, and macOS read `levyraVersionName` in the root `gradle.properties`. Each GitHub release tagged `v<version>` hosts the APK and Desktop packages.
 
 Levyra checks shared release tags and recognizes legacy Desktop release tags. When a newer version is available, Levyra:
 
@@ -114,6 +132,8 @@ Levyra checks shared release tags and recognizes legacy Desktop release tags. Wh
 6. reopens Levyra.
 
 The stable `upgradeUuid` identifies every Windows version as the same installed application.
+
+macOS builds do not offer automatic updates yet. The macOS CI produces checksummed DMG artifacts for both architectures; a signed and notarized release attachment job is required before update checks can be enabled safely.
 
 Desktop releases are created with `--latest=false`, so the Android release remains the repository's Latest release.
 
@@ -173,6 +193,7 @@ Arabic, Hebrew, and Persian enable RTL layout in both onboarding and the entire 
 | JDK | 21 (Temurin recommended) |
 | Gradle | Included wrapper (9.6.1) |
 | VLC | 64-bit 3.0.x, or a libvlc runtime bundled with the app |
+| Xcode Command Line Tools | Required to build the macOS Swift bridge on macOS |
 | WiX Toolset | 3.14, required only to generate `.msi` and `.exe` packages |
 
 The Desktop build is independent from Android. The `desktop/` directory has its own `settings.gradle.kts`, dependency catalog, and Gradle wrapper. The shared version is in the root `gradle.properties`.
@@ -202,7 +223,11 @@ cd desktop
 
 On Windows, use `gradlew.bat` instead of `./gradlew`.
 
-## Windows Packages
+On macOS, install VLC and Xcode Command Line Tools, then run the same commands. The build reads VLC from `/Applications/VLC.app`; set `LEVYRA_VLC_APP` to use another VLC installation. The DMG includes the libVLC runtime, so end users do not need to install VLC separately.
+
+Public distribution requires Developer ID signing and notarization. Set `LEVYRA_MAC_SIGN_IDENTITY` to enable Compose's signing integration; without it, local builds are ad-hoc signed for testing.
+
+## Desktop Packages
 
 ```bash
 cd desktop
@@ -213,7 +238,16 @@ cd desktop
 
 Artifacts are generated in `app/build/compose/binaries/main-release/`. The workflow reads `levyraVersionName` from the root `gradle.properties`.
 
-After the APK release succeeds and its published checksums are verified, the Windows and Linux workflows package the same commit and attach their downloads to the APK release. Windows includes the MSI, EXE, portable ZIP, and SHA-256 checksums. Linux includes the DEB, RPM, portable archive, and SHA-256 checksums. Pull requests generate temporary workflow artifacts.
+On macOS:
+
+```bash
+cd desktop
+./gradlew :app:packageReleaseDmg
+```
+
+The release app is written to `app/build/compose/binaries/main-release/app/Levyra.app` and the DMG to `app/build/compose/binaries/main-release/dmg/`. The macOS CI builds both Intel and Apple Silicon artifacts and runs native libVLC playback tests.
+
+After the APK release succeeds and its published checksums are verified, the Windows and Linux workflows package the same commit and attach their downloads to the APK release. Windows includes the MSI, EXE, portable ZIP, and SHA-256 checksums. Linux includes the DEB, RPM, portable archive, and SHA-256 checksums. macOS packages are built as CI artifacts until signing and notarization credentials are configured. Pull requests generate temporary workflow artifacts.
 
 ## VLC Runtime
 
@@ -222,11 +256,13 @@ When playback starts, Levyra looks for libvlc in this order:
 1. the directory selected in Settings (`vlcDirectory`);
 2. the `vlc` directory bundled with the application;
 3. the `LEVYRA_VLC_PATH` and `VLC_HOME` environment variables;
-4. standard installations under `Program Files\VideoLAN\VLC`.
+4. standard installations under `Program Files\VideoLAN\VLC` on Windows and `/Applications/VLC.app/Contents/MacOS/lib` on macOS.
 
 To distribute Levyra without requiring users to install VLC, copy `libvlc.dll`, `libvlccore.dll`, and the `plugins` directory from a 64-bit VLC installation into `desktop/app/resources/windows-x64/vlc/` before packaging.
 
 For online YouTube playback, the extractor still resolves the signed audio URL, but VLC reads it through a tokenized loopback session bound to `127.0.0.1`. The player bridge fetches the upstream stream in bounded byte ranges and forwards seek/range responses without buffering the whole track. Local files, offline downloads, and non-YouTube URLs bypass the bridge.
+
+On macOS the bundled layout is `resources/vlc/lib` beside `resources/vlc/plugins`. The build rewrites libVLC and plugin install names for relocatable loading, signs the native libraries, and sets `VLC_PLUGIN_PATH` before initializing libVLC. A system VLC installation remains a fallback.
 
 The YouTube resolver first uses the active Android VisionOS client identity and an anonymous visitor session, then falls back to LevyraExtractor. Bridge failures reach the playback controller even when VLC remains in a playing state with a stalled clock. Recovery preserves the current position and cannot replace a newer track or override a user pause.
 
@@ -234,7 +270,7 @@ High-quality matching, provider priority, validation, and provider implementatio
 
 ## Local Data
 
-Preferences, Library data, downloads, and artwork cache are stored in `%APPDATA%\Levyra` on Windows:
+Preferences, Library data, downloads, and artwork cache are stored in `%APPDATA%\Levyra` on Windows and `$XDG_DATA_HOME/Levyra` on Linux, defaulting to `~/.local/share/Levyra`. macOS uses `~/Library/Application Support/Levyra`. Copying an existing library preserves its schema; local-file and offline paths must refer to files on the target machine.
 
 | Path | Contents |
 |---|---|
@@ -267,7 +303,7 @@ Preferences, Library data, downloads, and artwork cache are stored in `%APPDATA%
 | `←` | previous track in the mini player |
 | `Esc` | close the mini player |
 
-The hardware media keys (play/pause, next, previous, stop) are registered system wide on Windows while `globalMediaKeys` is enabled, so playback stays controllable when Levyra is in the tray or behind another window. Windows assigns each media key to a single process: if another player already owns them, Levyra keeps working with its in-window shortcuts.
+The hardware media keys (play/pause, next, previous, stop) are registered system wide on Windows while `globalMediaKeys` is enabled, so playback stays controllable when Levyra is in the tray or behind another window. Windows assigns each media key to a single process: if another player already owns them, Levyra keeps working with its in-window shortcuts. On macOS, use Command in place of Ctrl; remote commands and Now Playing metadata are integrated through MediaPlayer.
 
 The complete list is also shown in Settings, under the keyboard shortcuts section.
 
@@ -279,11 +315,11 @@ The Desktop lifecycle hardening used the GPL-3.0 SimpMusic project as an archite
 
 The interface preserves the official Levyra icon, localized onboarding, country menus with real flags and native country names, RTL layout for Arabic and Hebrew, the integrated Library, and a closable player.
 
-It does not introduce manual country-code fields. Every string shared with the Android APK keeps coming from the shared localization catalog; the Desktop module only owns the labels for features that exist on Windows alone (sleep timer, playback speed, global media keys, keyboard shortcuts), so no shared text can drift between the two clients.
+It does not introduce manual country-code fields. Every string shared with the Android APK keeps coming from the shared localization catalog; the Desktop module only owns the labels for features that exist on Desktop alone (sleep timer, playback speed, global media keys, keyboard shortcuts), so no shared text can drift between the clients.
 
 ## Linux packages
 
-Linux x64 uses the same application, UI, translations and playback owners as Windows.
+Linux x64 uses the same application, UI, translations and playback owners as Windows and macOS.
 Build on Linux with JDK 21, libVLC and the DEB/RPM packaging tools:
 
 ```bash

@@ -365,3 +365,4 @@ docs/assets/smart-audio/mix-chapters-landscape.png
 docs/assets/smart-audio/night-listening.png
 docs/assets/smart-audio/player-chapter-strip.png
 docs/assets/smart-audio/smart-audio-profiles.png
+desktop/packaging/macos/levyra.icns

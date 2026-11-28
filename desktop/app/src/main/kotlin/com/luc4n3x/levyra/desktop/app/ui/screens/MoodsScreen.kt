@@ -330,7 +330,7 @@ internal fun MoodPlaylist.toCollectionRef() = CollectionRef(
     title = title,
     subtitle = subtitle,
     artworkUrl = artworkUrl,
-    url = "https://www.youtube.com/playlist?list=$id",
+    url = "https://music.youtube.com/playlist?list=$id",
     kind = CollectionKind.PLAYLIST
 )
 
