@@ -371,6 +371,13 @@ internal class DesktopUpdateController(
     }.getOrNull()
 
     private fun launchInstaller(release: DesktopRelease, installer: Path): Boolean {
+        if (DesktopPlatform.isMac) {
+            check(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                "Open the verified disk image from ${installer.parent} to finish the update"
+            }
+            java.awt.Desktop.getDesktop().open(installer.toFile())
+            return false
+        }
         if (DesktopPlatform.isLinux) {
             check(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
                 "Open the verified package from ${installer.parent} with your package manager"

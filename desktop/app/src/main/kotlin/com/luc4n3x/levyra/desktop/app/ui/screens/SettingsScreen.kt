@@ -44,6 +44,8 @@ import com.luc4n3x.levyra.desktop.app.ui.components.LevyraOption
 import com.luc4n3x.levyra.desktop.app.ui.components.LevyraOptionPicker
 import com.luc4n3x.levyra.desktop.app.ui.components.ScrollableColumn
 import com.luc4n3x.levyra.desktop.app.ui.components.tracksTextInputFocus
+import com.luc4n3x.levyra.desktop.app.DesktopPlatform
+import com.luc4n3x.levyra.desktop.app.ui.i18n.DesktopExtras
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
 import com.luc4n3x.levyra.desktop.app.ui.theme.LocalAccentColor
 import com.luc4n3x.levyra.desktop.app.util.Format
@@ -55,6 +57,9 @@ import com.luc4n3x.levyra.desktop.core.model.EqualizerSettings
 import com.luc4n3x.levyra.desktop.core.model.PreferredCodec
 import com.luc4n3x.levyra.desktop.core.model.ThemeMode
 import com.luc4n3x.levyra.desktop.player.AudioOutputDevice
+import com.luc4n3x.levyra.desktop.player.AudioOutputFallback
+import com.luc4n3x.levyra.desktop.player.AudioOutputStatus
+import java.util.Locale
 import com.luc4n3x.levyra.domain.HighQualityAudioMode
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings as SharedStrings
 
@@ -66,6 +71,7 @@ fun SettingsScreen(
     appVersion: String,
     audioOutputDevices: List<AudioOutputDevice>,
     audioOutputDeviceMissing: Boolean,
+    audioOutputStatus: AudioOutputStatus = AudioOutputStatus(),
     onUpdate: ((DesktopSettings) -> DesktopSettings) -> Unit,
     onBrowseVlc: () -> Unit,
     onVerifyVlc: () -> Unit,
@@ -116,10 +122,10 @@ fun SettingsScreen(
             }
         }
         item(key = "settings-primary-$page") {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { SettingsPrimaryPages(page, strings, settings, dataDirectory, vlcStatus, appVersion, audioOutputDevices, audioOutputDeviceMissing, onUpdate, onBrowseVlc, onVerifyVlc, onOpenDataFolder, onRefreshAudioOutputDevices, onImportPhoneBackup) }
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { SettingsPrimaryPages(page, strings, settings, dataDirectory, vlcStatus, appVersion, audioOutputDevices, audioOutputDeviceMissing, audioOutputStatus, onUpdate, onBrowseVlc, onVerifyVlc, onOpenDataFolder, onRefreshAudioOutputDevices, onImportPhoneBackup) }
         }
         item(key = "settings-system-$page") {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { SettingsSystemPages(page, strings, settings, dataDirectory, vlcStatus, appVersion, audioOutputDevices, audioOutputDeviceMissing, onUpdate, onBrowseVlc, onVerifyVlc, onOpenDataFolder, onRefreshAudioOutputDevices, onImportPhoneBackup) }
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { SettingsSystemPages(page, strings, settings, dataDirectory, vlcStatus, appVersion, audioOutputDevices, audioOutputDeviceMissing, audioOutputStatus, onUpdate, onBrowseVlc, onVerifyVlc, onOpenDataFolder, onRefreshAudioOutputDevices, onImportPhoneBackup) }
         }
     }
     }
@@ -209,7 +215,8 @@ private fun SettingsToggle(
     title: String,
     body: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -229,7 +236,7 @@ private fun SettingsToggle(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -248,6 +255,21 @@ internal fun equalizerPresetLabel(preset: EqualizerPreset): String {
         EqualizerPreset.ACOUSTIC -> strings.equalizerPresetAcoustic
         EqualizerPreset.NIGHT -> strings.equalizerPresetNight
     }
+}
+
+private fun audioDeviceDetails(device: AudioOutputDevice): String = buildList {
+    device.currentSampleRateHz.takeIf { it > 0 }?.let { add(formatAudioSampleRate(it)) }
+    device.bitDepth.takeIf { it > 0 }?.let { depth ->
+        add("$depth-bit ${if (device.floatFormat) "float" else "integer"}")
+    }
+}.joinToString(" · ")
+
+private fun formatAudioSampleRate(rateHz: Int): String {
+    if (rateHz <= 0) return ""
+    val value = String.format(Locale.ROOT, "%.2f", rateHz / 1000.0)
+        .trimEnd('0')
+        .trimEnd('.')
+    return "$value kHz"
 }
 
 private val SettingsGlow = Color(0xFF6E7F9E)
@@ -287,6 +309,7 @@ private fun SettingsPrimaryPages(
     appVersion: String,
     audioOutputDevices: List<AudioOutputDevice>,
     audioOutputDeviceMissing: Boolean,
+    audioOutputStatus: AudioOutputStatus,
     onUpdate: ((DesktopSettings) -> DesktopSettings) -> Unit,
     onBrowseVlc: () -> Unit,
     onVerifyVlc: () -> Unit,
@@ -431,6 +454,7 @@ private fun SettingsPrimaryPages(
                 body = strings.settingsAudioOutputBody
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val selectedDevice = audioOutputDevices.firstOrNull { it.id == settings.audioOutputDeviceId }
                     val options = buildList {
                         add(
                             LevyraOption(
@@ -439,7 +463,7 @@ private fun SettingsPrimaryPages(
                             )
                         )
                         audioOutputDevices.forEach { device ->
-                            add(LevyraOption(id = device.id, label = device.label))
+                            add(LevyraOption(id = device.id, label = device.label, supporting = audioDeviceDetails(device)))
                         }
                         if (
                             settings.audioOutputDeviceId.isNotEmpty() &&
@@ -471,7 +495,72 @@ private fun SettingsPrimaryPages(
                             Text(strings.audioOutputRefresh)
                         }
                     }
-                    if (audioOutputDeviceMissing) {
+                    if (DesktopPlatform.isMac) {
+                        val extras = DesktopExtras.forTag(strings.languageCode)
+                        SettingsToggle(
+                            title = extras.audioOutputExclusive,
+                            body = extras.audioOutputExclusiveBody,
+                            checked = settings.exclusiveAudioOutput,
+                            enabled = selectedDevice?.exclusiveSupported == true && !audioOutputDeviceMissing,
+                            onCheckedChange = { value ->
+                                onUpdate { it.copy(exclusiveAudioOutput = value) }
+                            }
+                        )
+                        if (settings.exclusiveAudioOutput && selectedDevice != null) {
+                            val rateOptions = buildList {
+                                add(LevyraOption("0", extras.audioOutputSampleRateAuto))
+                                selectedDevice.sampleRatesHz.forEach { rate ->
+                                    add(LevyraOption(rate.toString(), formatAudioSampleRate(rate)))
+                                }
+                            }
+                            LevyraOptionPicker(
+                                label = extras.audioOutputSampleRate,
+                                options = rateOptions,
+                                selectedId = settings.audioOutputSampleRateHz.toString(),
+                                contentDescription = extras.audioOutputSampleRate,
+                                onSelect = { value ->
+                                    onUpdate { it.copy(audioOutputSampleRateHz = value.toIntOrNull() ?: 0) }
+                                }
+                            )
+                            Text(
+                                text = audioDeviceDetails(selectedDevice),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val statusText = when {
+                            audioOutputDeviceMissing -> strings.audioOutputUnavailable
+                            audioOutputStatus.fallback == AudioOutputFallback.DEVICE_NOT_FOUND -> extras.audioOutputExclusiveFallback
+                            audioOutputStatus.fallback == AudioOutputFallback.NATIVE_UNAVAILABLE -> extras.audioOutputExclusiveFallback
+                            audioOutputStatus.fallback == AudioOutputFallback.EXCLUSIVE_UNSUPPORTED -> extras.audioOutputExclusiveFallback
+                            audioOutputStatus.fallback == AudioOutputFallback.SAMPLE_RATE_UNSUPPORTED -> extras.audioOutputSampleRateUnsupported
+                            audioOutputStatus.exclusiveActive -> buildString {
+                                append(extras.audioOutputExclusiveActive)
+                                audioOutputStatus.deviceSampleRateHz.takeIf { it > 0 }?.let {
+                                    append(" · ")
+                                    append(formatAudioSampleRate(it))
+                                }
+                                audioOutputStatus.sourceSampleRateHz.takeIf { it > 0 }?.let {
+                                    append(" · ")
+                                    append(extras.audioOutputSourceRate)
+                                    append(" ")
+                                    append(formatAudioSampleRate(it))
+                                }
+                            }
+                            else -> ""
+                        }
+                        if (statusText.isNotBlank()) {
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (audioOutputStatus.fallback != AudioOutputFallback.NONE || audioOutputDeviceMissing) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    LocalAccentColor.current
+                                }
+                            )
+                        }
+                    } else if (audioOutputDeviceMissing) {
                         Text(
                             text = strings.audioOutputUnavailable,
                             style = MaterialTheme.typography.bodySmall,
@@ -637,6 +726,7 @@ private fun SettingsSystemPages(
     appVersion: String,
     audioOutputDevices: List<AudioOutputDevice>,
     audioOutputDeviceMissing: Boolean,
+    audioOutputStatus: AudioOutputStatus,
     onUpdate: ((DesktopSettings) -> DesktopSettings) -> Unit,
     onBrowseVlc: () -> Unit,
     onVerifyVlc: () -> Unit,

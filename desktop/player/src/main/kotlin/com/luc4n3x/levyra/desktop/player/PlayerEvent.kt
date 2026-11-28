@@ -10,6 +10,7 @@ sealed interface PlayerEvent {
     data class Failed(val reason: String) : PlayerEvent
     data class TimeChanged(val positionMs: Long) : PlayerEvent
     data class LengthChanged(val durationMs: Long) : PlayerEvent
+    data class OutputConfigured(val status: AudioOutputStatus) : PlayerEvent
 }
 
 enum class PlaybackStatus {

@@ -99,6 +99,7 @@ fun LevyraRoot(model: LevyraAppModel) {
     val localMusic by model.localMusicController.state.collectAsState()
     val audioOutputDevices by model.playbackController.audioOutputDevices.collectAsState()
     val audioOutputDeviceMissing by model.playbackController.audioOutputDeviceMissing.collectAsState()
+    val audioOutputStatus by model.playbackController.audioOutputStatus.collectAsState()
     val library by model.library.collectAsState()
     val destination by model.destination.collectAsState()
     val queueVisible by model.queueVisible.collectAsState()
@@ -568,6 +569,7 @@ fun LevyraRoot(model: LevyraAppModel) {
                                                     appVersion = AppInfo.version(),
                                                     audioOutputDevices = audioOutputDevices,
                                                     audioOutputDeviceMissing = audioOutputDeviceMissing,
+                                                    audioOutputStatus = audioOutputStatus,
                                                     onUpdate = model::updateSettings,
                                                     onBrowseVlc = {
                                                         scope.launch {

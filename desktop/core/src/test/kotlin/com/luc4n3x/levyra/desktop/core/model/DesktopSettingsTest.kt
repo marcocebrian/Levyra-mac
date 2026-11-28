@@ -47,6 +47,17 @@ class DesktopSettingsTest {
     }
 
     @Test
+    fun exclusiveOutputSettingsAreSanitized() {
+        val settings = DesktopSettings(
+            exclusiveAudioOutput = true,
+            audioOutputSampleRateHz = 96_000
+        ).sanitized()
+        assertTrue(settings.exclusiveAudioOutput)
+        assertEquals(96_000, settings.audioOutputSampleRateHz)
+        assertEquals(0, DesktopSettings(audioOutputSampleRateHz = 12_345).sanitized().audioOutputSampleRateHz)
+    }
+
+    @Test
     fun languageCatalogMatchesAndroidSupportedLanguages() {
         assertEquals(47, AppLanguage.entries.size)
         assertEquals(

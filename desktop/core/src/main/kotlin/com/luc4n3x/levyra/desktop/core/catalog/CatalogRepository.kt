@@ -173,7 +173,11 @@ class CatalogRepository(
     }
 
     private suspend fun playlistDetail(ref: CollectionRef): CollectionDetail {
-        val mixId = CatalogMapper.collectionIdOf(ref.url).takeIf(::isGeneratedMixId)
+        val playlistId = CatalogMapper.collectionIdOf(ref.url).removePrefix("VL")
+        if (isYoutubeMusicEditorialPlaylistId(playlistId)) {
+            return fetchYoutubeMusicPlaylistDetail(ref, playlistId)
+        }
+        val mixId = playlistId.takeIf(::isGeneratedMixId)
             ?: return fetchPlaylistDetail(ref)
         val generation = generatedMixGeneration.get()
         val account = personalAccount().orEmpty()
@@ -213,6 +217,33 @@ class CatalogRepository(
         if (tracks.isEmpty()) return null
         return CollectionDetail(
             ref = ref.copy(artworkUrl = ref.artworkUrl.ifBlank { tracks.first().artworkUrl }, itemCount = tracks.size.toLong()),
+            page = CatalogPage(tracks = tracks)
+        )
+    }
+
+    private fun fetchYoutubeMusicPlaylistDetail(ref: CollectionRef, playlistId: String): CollectionDetail {
+        var root = musicBrowse("VL$playlistId") ?: return fetchPlaylistDetail(ref)
+        val collected = LinkedHashMap<String, Track>()
+        YoutubeMusicPlaylistPage.tracks(root).forEach { collected.putIfAbsent(it.id, it) }
+        var continuation = YoutubeMusicPlaylistPage.continuation(root)
+        val requested = HashSet<String>()
+        var pages = 0
+        while (continuation.isNotBlank() && collected.size < YOUTUBE_MUSIC_PLAYLIST_TRACK_LIMIT && pages < YOUTUBE_MUSIC_PLAYLIST_CONTINUATIONS) {
+            if (!requested.add(continuation)) break
+            val next = musicBrowse("", continuation = continuation) ?: break
+            val pageTracks = YoutubeMusicPlaylistPage.tracks(next)
+            pageTracks.forEach { collected.putIfAbsent(it.id, it) }
+            continuation = YoutubeMusicPlaylistPage.continuation(next).takeUnless { it in requested }.orEmpty()
+            pages++
+            if (pageTracks.isEmpty()) break
+        }
+        val tracks = collected.values.take(YOUTUBE_MUSIC_PLAYLIST_TRACK_LIMIT)
+        if (tracks.isEmpty()) return fetchPlaylistDetail(ref)
+        return CollectionDetail(
+            ref = ref.copy(
+                artworkUrl = ref.artworkUrl.ifBlank { tracks.first().artworkUrl },
+                itemCount = tracks.size.toLong()
+            ),
             page = CatalogPage(tracks = tracks)
         )
     }
@@ -272,11 +303,12 @@ class CatalogRepository(
         return extractorArtistDetail(ref)
     }
 
-    private fun musicBrowse(id: String, params: String = "") = music.browse(
+    private fun musicBrowse(id: String, params: String = "", continuation: String = "") = music.browse(
         ExtractorRuntime.localization().languageCode,
         ExtractorRuntime.contentCountry().countryCode,
         id,
-        params
+        params,
+        continuation
     )
 
     private suspend fun extractorArtistDetail(ref: CollectionRef): CollectionDetail {
@@ -418,12 +450,17 @@ internal enum class DesktopArtistTabKind {
 
 internal fun isGeneratedMixId(playlistId: String): Boolean = playlistId.removePrefix("VL").startsWith("RDTMAK")
 
+internal fun isYoutubeMusicEditorialPlaylistId(playlistId: String): Boolean =
+    playlistId.removePrefix("VL").startsWith("RDCLAK")
+
 internal fun generatedMixKey(mixId: String, language: String, country: String): String = "$language|$country|${mixId.removePrefix("VL")}"
 
 private val generatedMixSnapshots = ConcurrentHashMap<String, Pair<Long, CollectionDetail>>()
 private val generatedMixGeneration = java.util.concurrent.atomic.AtomicLong()
 private const val PERSONAL_MIX_TRACK_LIMIT = 200
 private const val PERSONAL_MIX_CONTINUATIONS = 3
+private const val YOUTUBE_MUSIC_PLAYLIST_TRACK_LIMIT = 300
+private const val YOUTUBE_MUSIC_PLAYLIST_CONTINUATIONS = 6
 private const val GENERATED_MIX_TTL_MS = 6L * 60L * 60L * 1_000L
 private const val MAX_GENERATED_MIX_SNAPSHOTS = 24
 

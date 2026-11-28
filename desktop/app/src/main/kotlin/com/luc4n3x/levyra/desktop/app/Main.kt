@@ -43,6 +43,7 @@ import com.luc4n3x.levyra.desktop.app.ui.components.levyraIconPainter
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.desktop.app.ui.i18n.stringsFor
 import com.luc4n3x.levyra.desktop.app.ui.player.MiniPlayerWindow
+import com.luc4n3x.levyra.desktop.app.ui.theme.LevyraChrome
 import com.luc4n3x.levyra.desktop.app.ui.theme.LevyraTheme
 import com.luc4n3x.levyra.desktop.core.model.ThemeMode
 import com.luc4n3x.levyra.desktop.core.storage.LibraryData
@@ -53,9 +54,19 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okio.Path.Companion.toOkioPath
+import java.awt.Color
+import java.awt.Dimension
+import javax.swing.UIManager
 
 fun main(args: Array<String>) {
+    if (DesktopPlatform.isMac) {
+        System.setProperty("apple.laf.useScreenMenuBar", "true")
+        System.setProperty("apple.awt.graphics.UseQuartz", "true")
+        System.setProperty("skiko.renderApi", "METAL")
+        runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+    }
     DesktopCrashHandler.install()
+    MacDeepLinks.install()
     val initialPayload = DesktopLinkRouter.launchPayload(args)
     val instanceManager = DesktopInstanceManager.acquire(initialPayload) ?: return
 
@@ -114,6 +125,25 @@ fun main(args: Array<String>) {
             restorePulse += 1
         }
 
+        fun routeLaunchPayload(payload: String) {
+            if (payload.isBlank()) return
+            showMainWindow()
+            DesktopLinkRouter.route(payload, container.appModel)
+        }
+
+        fun showSettings() {
+            container.appModel.navigate(Destination.SETTINGS)
+            showMainWindow()
+        }
+
+        fun toggleFullscreen() {
+            windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+                WindowPlacement.Floating
+            } else {
+                WindowPlacement.Fullscreen
+            }
+        }
+
         fun quit() {
             if (quitting) return
             quitting = true
@@ -143,13 +173,43 @@ fun main(args: Array<String>) {
             onDispose { instanceManager.close() }
         }
 
-        LaunchedEffect(instanceManager) {
-            instanceManager.requests.collect { payload ->
-                showMainWindow()
-                if (payload.isNotBlank()) {
-                    DesktopLinkRouter.route(payload, container.appModel)
+        LaunchedEffect(container) {
+            val nowPlaying = MacNowPlayingService.create { command ->
+                val controller = container.playbackController
+                val current = controller.state.value
+                when {
+                    command == "toggle" -> controller.togglePlayPause()
+                    command == "play" -> if (!current.isPlaying) controller.togglePlayPause()
+                    command == "pause" -> if (current.isPlaying) controller.togglePlayPause()
+                    command == "next" -> controller.next(automatic = false)
+                    command == "previous" -> controller.previous()
+                    command == "stop" -> controller.stop()
+                    command.startsWith("seek:") -> command.substringAfter(':').toLongOrNull()?.let { seconds ->
+                        controller.seekTo((current.positionMs + seconds * 1_000L).coerceAtLeast(0L))
+                    }
+                    command.startsWith("position:") -> command.substringAfter(':').toDoubleOrNull()?.let { seconds ->
+                        controller.seekTo((seconds * 1_000L).toLong().coerceAtLeast(0L))
+                    }
                 }
             }
+            if (nowPlaying != null) {
+                try {
+                    container.playbackController.state
+                        .map { it.copy(positionMs = it.positionMs / 1_000L * 1_000L) }
+                        .distinctUntilChanged()
+                        .collect { nowPlaying.update(it) }
+                } finally {
+                    nowPlaying.close()
+                }
+            }
+        }
+
+        LaunchedEffect(instanceManager) {
+            instanceManager.requests.collect(::routeLaunchPayload)
+        }
+
+        LaunchedEffect(instanceManager) {
+            MacDeepLinks.requests.collect(::routeLaunchPayload)
         }
 
         LaunchedEffect(container) {
@@ -157,6 +217,7 @@ fun main(args: Array<String>) {
             if (initialPayload.isNotBlank()) {
                 DesktopLinkRouter.route(initialPayload, container.appModel)
             }
+            MacDeepLinks.consumePending()?.let(::routeLaunchPayload)
         }
 
         LaunchedEffect(playback.current?.id) {
@@ -226,6 +287,29 @@ fun main(args: Array<String>) {
                 }
             }
         ) {
+            if (DesktopPlatform.isMac) {
+                MacMenuBar(
+                    strings = strings,
+                    playback = playback,
+                    playerAvailable = playback.current != null,
+                    miniPlayerVisible = miniPlayerVisible,
+                    onShow = ::showMainWindow,
+                    onSettings = ::showSettings,
+                    onPlayPause = container.playbackController::togglePlayPause,
+                    onNext = { container.playbackController.next(automatic = false) },
+                    onPrevious = container.playbackController::previous,
+                    onNowPlaying = {
+                        container.appModel.navigate(Destination.NOW_PLAYING)
+                        showMainWindow()
+                    },
+                    onToggleMiniPlayer = {
+                        if (container.playbackController.state.value.current != null) {
+                            miniPlayerVisible = !miniPlayerVisible
+                        }
+                    },
+                    onToggleFullscreen = ::toggleFullscreen
+                )
+            }
             val systemDark = isSystemInDarkTheme()
             val darkWindow = when (settings.themeMode) {
                 ThemeMode.DARK -> true
@@ -234,7 +318,14 @@ fun main(args: Array<String>) {
             }
 
             DisposableEffect(window, darkWindow) {
-                WindowsWindowStyling.apply(window, darkWindow)
+                window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+                if (DesktopPlatform.isMac) {
+                    MacWindowStyling.apply(window, darkWindow)
+                    window.background = Color(LevyraChrome.caption(darkWindow))
+                    window.rootPane?.background = window.background
+                } else {
+                    WindowsWindowStyling.apply(window, darkWindow)
+                }
                 onDispose { persistWindow() }
             }
 

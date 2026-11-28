@@ -1,0 +1,14 @@
+Levyra bundles the VideoLAN VLC 3.0 runtime for native audio playback.
+
+libVLC and libVLCcore are distributed under the GNU Lesser General Public
+License, version 2.1 or later. VLC modules are distributed under their upstream
+licenses; the VLC application is GPL version 2 or later. The corresponding
+license texts are included as VLC-COPYING and VLC-COPYING.LIB.
+
+The bundled libraries and plugins come from the official VideoLAN VLC 3.0
+macOS application. Only Mach-O install names and ad-hoc signatures are changed
+by Levyra's build so the runtime can load from the application bundle.
+
+Upstream source and license information:
+https://www.videolan.org/vlc/
+https://github.com/videolan/vlc/tree/3.0.24

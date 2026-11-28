@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.luc4n3x.levyra.desktop.app.DesktopPlatform
 import com.luc4n3x.levyra.desktop.app.state.CatalogController
 import com.luc4n3x.levyra.desktop.app.state.DesktopUpdateController
 import com.luc4n3x.levyra.desktop.app.state.DiscoverController
@@ -323,7 +324,11 @@ class AppContainer {
         fun bundledVlcDirectory(): Path? {
             val resources = System.getProperty("compose.application.resources.dir").orEmpty()
             if (resources.isBlank()) return null
-            return Paths.get(resources, "vlc")
+            return if (DesktopPlatform.isMac) {
+                Paths.get(resources, "vlc", "lib")
+            } else {
+                Paths.get(resources, "vlc")
+            }
         }
     }
 }
