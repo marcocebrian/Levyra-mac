@@ -194,6 +194,32 @@ object LevyraIcons {
         }
     }
 
+    val AudioOutput: ImageVector by lazy {
+        strokeIcon("LevyraAudioOutput") {
+            moveTo(3f, 6f)
+            lineTo(21f, 6f)
+            curveTo(21.8f, 6f, 22.4f, 6.6f, 22.4f, 7.4f)
+            lineTo(22.4f, 16.6f)
+            curveTo(22.4f, 17.4f, 21.8f, 18f, 21f, 18f)
+            lineTo(3f, 18f)
+            curveTo(2.2f, 18f, 1.6f, 17.4f, 1.6f, 16.6f)
+            lineTo(1.6f, 7.4f)
+            curveTo(1.6f, 6.6f, 2.2f, 6f, 3f, 6f)
+            close()
+            moveTo(5f, 10f)
+            lineTo(7f, 10f)
+            lineTo(10f, 7.8f)
+            lineTo(10f, 16.2f)
+            lineTo(7f, 14f)
+            lineTo(5f, 14f)
+            close()
+            moveTo(14f, 10f)
+            lineTo(18f, 10f)
+            moveTo(14f, 14f)
+            lineTo(18f, 14f)
+        }
+    }
+
     val Queue: ImageVector by lazy {
         strokeIcon("LevyraQueue") {
             moveTo(4f, 6.5f)

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.luc4n3x.levyra.desktop.app.AppInfo
+import com.luc4n3x.levyra.desktop.app.DesktopPlatform
 import com.luc4n3x.levyra.desktop.app.state.Destination
 import com.luc4n3x.levyra.desktop.app.state.LevyraAppModel
 import com.luc4n3x.levyra.desktop.app.state.PlaybackUiState
@@ -208,7 +209,9 @@ fun LevyraRoot(model: LevyraAppModel) {
             LocalDownloadActions provides downloadActions
         ) {
             Surface(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = if (DesktopPlatform.isMac) 28.dp else 0.dp),
                 color = MaterialTheme.colorScheme.background
             ) {
                 if (!settings.onboardingCompleted) {
@@ -872,6 +875,9 @@ private fun PlayerBarHost(
             .distinctUntilChanged()
     }.collectAsState(initial = model.playbackController.state.value.withoutTransientUiTicks())
     val settings by model.settings.collectAsState()
+    val audioOutputDevices by model.playbackController.audioOutputDevices.collectAsState()
+    val audioOutputStatus by model.playbackController.audioOutputStatus.collectAsState()
+    val audioOutputDeviceMissing by model.playbackController.audioOutputDeviceMissing.collectAsState()
 
     PlayerBar(
         state = playback,
@@ -908,6 +914,10 @@ private fun PlayerBarHost(
         onOpenNowPlaying = { model.navigate(Destination.NOW_PLAYING) },
         settings = settings,
         onUpdateSettings = model::updateSettings,
+        audioOutputDevices = audioOutputDevices,
+        audioOutputStatus = audioOutputStatus,
+        audioOutputDeviceMissing = audioOutputDeviceMissing,
+        onRefreshAudioOutputDevices = { model.playbackController.refreshAudioOutputDevices(true) },
         modifier = modifier
     )
 }

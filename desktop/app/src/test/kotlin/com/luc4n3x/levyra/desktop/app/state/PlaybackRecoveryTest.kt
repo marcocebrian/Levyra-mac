@@ -134,6 +134,14 @@ class PlaybackRecoveryTest {
         } finally { controller.shutdown() }
     }
 
+    @Test fun openingAndBufferingAreLoadingStates() {
+        assertTrue(PlaybackUiState(status = PlaybackStatus.OPENING).isLoading)
+        assertTrue(PlaybackUiState(status = PlaybackStatus.BUFFERING).isLoading)
+        assertTrue(PlaybackUiState(preparingTrackId = "track").isLoading)
+        assertFalse(PlaybackUiState(status = PlaybackStatus.PLAYING).isLoading)
+        assertFalse(PlaybackUiState(status = PlaybackStatus.PAUSED).isLoading)
+    }
+
     @Test fun recoveryResumesInPlaceAndPlayingDoesNotResetItsLimit() = runTest {
         val player = FakePlayer()
         val resolver = FakeResolver()

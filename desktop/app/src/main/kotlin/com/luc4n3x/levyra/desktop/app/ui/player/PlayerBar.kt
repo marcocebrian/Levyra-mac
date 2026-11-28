@@ -53,6 +53,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,8 @@ import com.luc4n3x.levyra.desktop.core.storage.DownloadStatus
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import com.luc4n3x.levyra.desktop.player.AudioOutputDevice
+import com.luc4n3x.levyra.desktop.player.AudioOutputStatus
 import com.luc4n3x.levyra.desktop.player.RepeatMode
 
 @Composable
@@ -103,6 +107,10 @@ fun PlayerBar(
     onOpenNowPlaying: () -> Unit,
     settings: DesktopSettings,
     onUpdateSettings: ((DesktopSettings) -> DesktopSettings) -> Unit,
+    audioOutputDevices: List<AudioOutputDevice> = emptyList(),
+    audioOutputStatus: AudioOutputStatus = AudioOutputStatus(),
+    audioOutputDeviceMissing: Boolean = false,
+    onRefreshAudioOutputDevices: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -312,6 +320,14 @@ fun PlayerBar(
                         description = strings.playbackMute,
                         modifier = Modifier.width(if (compact) 64.dp else 96.dp)
                     )
+                    OutputDeviceMenu(
+                        settings = settings,
+                        devices = audioOutputDevices,
+                        status = audioOutputStatus,
+                        deviceMissing = audioOutputDeviceMissing,
+                        onUpdateSettings = onUpdateSettings,
+                        onRefresh = onRefreshAudioOutputDevices
+                    )
                     PlaybackToolsMenu(
                         state = state,
                         onSpeedChange = onSpeedChange,
@@ -327,7 +343,7 @@ fun PlayerBar(
 }
 
 @Composable
-private fun PlayerIconButton(
+internal fun PlayerIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     active: Boolean,
