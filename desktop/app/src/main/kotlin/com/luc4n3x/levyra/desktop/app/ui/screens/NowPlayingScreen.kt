@@ -1,6 +1,8 @@
 package com.luc4n3x.levyra.desktop.app.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,12 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,7 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +59,7 @@ import com.luc4n3x.levyra.desktop.app.ui.components.TrackActions
 import com.luc4n3x.levyra.desktop.app.ui.components.TrackRow
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
 import com.luc4n3x.levyra.desktop.app.ui.icons.LevyraIcons
+import com.luc4n3x.levyra.desktop.app.ui.theme.ArtworkPalette
 import com.luc4n3x.levyra.desktop.app.ui.theme.LocalAccentColor
 
 @Composable
@@ -65,30 +76,54 @@ fun NowPlayingScreen(
     val strings = LocalStrings.current
     val accent = LocalAccentColor.current
     val track = state.current
+    val artworkReference = track?.artworkUrl.orEmpty()
+    val artworkAccent by produceState(accent, artworkReference) {
+        value = artworkReference.takeIf(String::isNotBlank)?.let { ArtworkPalette.accentFor(it) } ?: accent
+    }
+    val tint by animateColorAsState(artworkAccent, animationSpec = tween(600))
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val darkBackground = backgroundColor.luminance() < 0.5f
+    val scrimTop = backgroundColor.copy(alpha = if (darkBackground) 0.56f else 0.74f)
+    val scrimMiddle = backgroundColor.copy(alpha = if (darkBackground) 0.78f else 0.89f)
+    val scrimBottom = backgroundColor.copy(alpha = 0.96f)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val artworkWidth = (maxWidth * 0.42f).coerceIn(180.dp, 400.dp)
         if (track != null && track.hasArtwork) {
             Artwork(
                 url = track.artworkUrl,
-                modifier = Modifier.fillMaxSize().blur(70.dp),
+                modifier = Modifier.fillMaxSize().blur(90.dp),
                 cornerRadius = 0.dp
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.97f)
+                .drawBehind {
+                    drawRect(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                tint.copy(alpha = if (darkBackground) 0.24f else 0.16f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.18f, size.height * 0.12f),
+                            radius = size.maxDimension * 0.72f
                         )
                     )
-                )
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                scrimTop,
+                                scrimMiddle,
+                                scrimBottom
+                            )
+                        )
+                    )
+                }
         )
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalAccentColor provides tint) {
+            Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -134,7 +169,12 @@ fun NowPlayingScreen(
                         )
                         Text(
                             text = track.title,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = if (darkBackground) 0.55f else 0.18f),
+                                    blurRadius = 8f
+                                )
+                            ),
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
@@ -155,38 +195,46 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        LyricsPanel(
-                            lyricsState = lyricsState,
-                            playbackStateFlow = playbackStateFlow,
-                            outputLatencyOffsetMs = outputLatencyOffsetMs,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (state.queue.upcoming.isNotEmpty()) {
-                            SectionHeader(title = strings.queueTitle)
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                contentPadding = PaddingValues(bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                itemsIndexed(state.queue.upcoming, key = { index, upcoming -> "$index-${upcoming.id}" }) { offset, upcoming ->
-                                    val queuePosition = state.queue.index + 1 + offset
-                                    TrackRow(
-                                        track = upcoming,
-                                        isCurrent = false,
-                                        isFavorite = actions.isFavorite(upcoming),
-                                        onPlay = { onJumpTo(queuePosition) },
-                                        onPlayNext = { actions.onPlayNext(upcoming) },
-                                        onEnqueue = { actions.onEnqueue(upcoming) },
-                                        onToggleFavorite = { actions.onToggleFavorite(upcoming) },
-                                        onAddToPlaylist = { actions.onAddToPlaylist(upcoming) }
-                                    )
+                    Surface(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.background.copy(alpha = if (darkBackground) 0.52f else 0.66f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
+                            LyricsPanel(
+                                lyricsState = lyricsState,
+                                playbackStateFlow = playbackStateFlow,
+                                outputLatencyOffsetMs = outputLatencyOffsetMs,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.queue.upcoming.isNotEmpty()) {
+                                SectionHeader(title = strings.queueTitle)
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    contentPadding = PaddingValues(bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    itemsIndexed(state.queue.upcoming, key = { index, upcoming -> "$index-${upcoming.id}" }) { offset, upcoming ->
+                                        val queuePosition = state.queue.index + 1 + offset
+                                        TrackRow(
+                                            track = upcoming,
+                                            isCurrent = false,
+                                            isFavorite = actions.isFavorite(upcoming),
+                                            onPlay = { onJumpTo(queuePosition) },
+                                            onPlayNext = { actions.onPlayNext(upcoming) },
+                                            onEnqueue = { actions.onEnqueue(upcoming) },
+                                            onToggleFavorite = { actions.onToggleFavorite(upcoming) },
+                                            onAddToPlaylist = { actions.onAddToPlaylist(upcoming) }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

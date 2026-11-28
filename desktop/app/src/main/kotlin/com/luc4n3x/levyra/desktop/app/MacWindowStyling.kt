@@ -18,10 +18,6 @@ internal object MacWindowStyling {
 
     fun apply(window: Window, dark: Boolean) {
         val nativeWindow = Native.getWindowPointer(window)
-        if (nativeWindow == null) {
-            System.getLogger("Levyra.macOS").log(System.Logger.Level.DEBUG, "Native window handle unavailable")
-            return
-        }
         runCatching { library?.levyraWindowSetAppearance(nativeWindow, dark) }
             .onFailure { System.getLogger("Levyra.macOS").log(System.Logger.Level.DEBUG, "Window appearance update failed", it) }
     }

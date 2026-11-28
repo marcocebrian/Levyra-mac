@@ -11,11 +11,19 @@ private var installedArtworkUrl = ""
 private let artworkCache = NSCache<NSString, NSImage>()
 
 @_cdecl("levyraWindowSetAppearance")
-public func levyraWindowSetAppearance(_ window: UnsafeMutableRawPointer, _ dark: Bool) {
+public func levyraWindowSetAppearance(_ window: UnsafeMutableRawPointer?, _ dark: Bool) {
     onMain {
-        let object = unsafeBitCast(window, to: NSObject.self)
-        guard let nsWindow = object as? NSWindow ?? (object as? NSView)?.window else { return }
+        let nsWindow: NSWindow?
+        if let window, UInt(bitPattern: window) != 0 {
+            let object = unsafeBitCast(window, to: NSObject.self)
+            nsWindow = object as? NSWindow ?? (object as? NSView)?.window
+        } else {
+            nsWindow = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }
+        }
+        guard let nsWindow else { return }
         nsWindow.appearance = NSAppearance(named: dark ? NSAppearance.Name.darkAqua : NSAppearance.Name.aqua)
+        nsWindow.styleMask.insert(.fullSizeContentView)
+        nsWindow.titleVisibility = .hidden
         nsWindow.titlebarAppearsTransparent = true
         nsWindow.backgroundColor = dark
             ? NSColor(srgbRed: 11.0 / 255.0, green: 11.0 / 255.0, blue: 12.0 / 255.0, alpha: 1.0)
@@ -214,6 +222,16 @@ public func levyraMacAudioEnumerateDevices(_ callback: AudioDeviceCallback) {
         if AudioObjectGetPropertyData(device, &formatAddress, 0, nil, &formatSize, &format) != noErr {
             format = AudioStreamBasicDescription()
         }
+        var transport: UInt32 = 0
+        var transportAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var transportSize = UInt32(MemoryLayout<UInt32>.size)
+        if AudioObjectGetPropertyData(device, &transportAddress, 0, nil, &transportSize, &transport) != noErr {
+            transport = 0
+        }
         let payload: [String: Any] = [
             "uid": uid,
             "name": audioString(device, kAudioObjectPropertyName),
@@ -222,7 +240,8 @@ public func levyraMacAudioEnumerateDevices(_ callback: AudioDeviceCallback) {
             "currentSampleRate": Int(currentRate.rounded()),
             "bitDepth": Int(format.mBitsPerChannel),
             "floatFormat": (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0,
-            "builtInSpeaker": uid == "BuiltInSpeakerDevice"
+            "builtInSpeaker": uid == "BuiltInSpeakerDevice",
+            "airPlay": transport == kAudioDeviceTransportTypeAirPlay
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { continue }

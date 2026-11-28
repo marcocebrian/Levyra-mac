@@ -69,7 +69,9 @@ data class PlaybackUiState(
 ) {
     val current: Track? get() = queue.current
     val isPlaying: Boolean get() = status == PlaybackStatus.PLAYING
-    val isBusy: Boolean get() = preparingTrackId.isNotEmpty() || status == PlaybackStatus.BUFFERING
+    val isLoading: Boolean
+        get() = preparingTrackId.isNotEmpty() || status == PlaybackStatus.OPENING || status == PlaybackStatus.BUFFERING
+    val isBusy: Boolean get() = isLoading
 }
 
 class PlaybackController(

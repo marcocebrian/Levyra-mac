@@ -16,7 +16,8 @@ internal data class MacAudioDevice(
     val currentSampleRateHz: Int,
     val bitDepth: Int,
     val floatFormat: Boolean,
-    val builtInSpeaker: Boolean
+    val builtInSpeaker: Boolean,
+    val airPlay: Boolean
 ) {
     val label: String
         get() = listOf(manufacturer, name).filter { it.isNotBlank() }.distinct().joinToString(" ")
@@ -101,7 +102,8 @@ internal object MacAudioOutput {
             currentSampleRateHz = json.optInt("currentSampleRate", 0),
             bitDepth = json.optInt("bitDepth", 0),
             floatFormat = json.optBoolean("floatFormat", false),
-            builtInSpeaker = json.optBoolean("builtInSpeaker", false)
+            builtInSpeaker = json.optBoolean("builtInSpeaker", false),
+            airPlay = json.optBoolean("airPlay", false)
         )
     }
 
