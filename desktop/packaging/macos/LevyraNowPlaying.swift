@@ -234,6 +234,7 @@ public func levyraMacAudioEnumerateDevices(_ callback: AudioDeviceCallback) {
         }
         let payload: [String: Any] = [
             "uid": uid,
+            "objectId": Int(device),
             "name": audioString(device, kAudioObjectPropertyName),
             "manufacturer": audioString(device, kAudioObjectPropertyManufacturer),
             "sampleRates": Array(Set(rates.filter { $0 > 0 })).sorted(),
