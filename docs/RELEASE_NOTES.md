@@ -1,6 +1,8 @@
-# Levyra 3.2.5
+# Levyra 3.2.5.1
 
 ## Highlights
+
+This fork release fixes exclusive output on the macOS app: playback now reaches the selected device and the device switches to the track's sample rate. The Android changes below are unchanged from 3.2.5.
 
 This update is mostly about the player. The Player Deck has three new players, you can paste your own synced lyrics, video mode finds the official music video, and volume normalization no longer changes the level halfway through a song.
 
@@ -76,6 +78,7 @@ This update is mostly about the player. The Player Deck has three new players, y
 
 ## Fixed
 
+- macOS: exclusive mode playing silently, and the selected output device falling back to the system default
 - Offline artists, playlists and mixes in Library that wouldn't open, and downloads deleted outside Levyra that stayed in the Offline list
 - Last.fm looking disconnected after coming back from the browser, and Audio efficiency showing up untranslated
 - The Your daily discover shelf going missing for new users
@@ -87,8 +90,8 @@ These notes cover the Android changes merged since 3.2.3 plus pull request #1357
 
 ## Versioning
 
-- Version name: `3.2.5`
-- Version code: `3020500`
+- Version name: `3.2.5.1`
+- Version code: `3020501`
 
 Levyra Desktop keeps its own version and release channel.
 
