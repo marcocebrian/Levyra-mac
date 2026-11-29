@@ -52,6 +52,7 @@ docs/
 - [`project/README.md`](project/README.md) explains how `SPEC.md`, `ROADMAP.md` and `TASKS.md` fit together.
 - [`legal/LEGAL.md`](legal/LEGAL.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) hold the project legal notice and third-party license disclosures.
 - [`RELEASE_NOTES.md`](RELEASE_NOTES.md) holds the notes for the current release.
+- [`macos.md`](macos.md) is the macOS download, first-launch, exclusive DAC mode and build guide.
 - [`site/`](site/index.md) holds the public user and developer documentation published with MkDocs.
 
 ## AI-assisted engineering
