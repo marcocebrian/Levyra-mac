@@ -1,6 +1,6 @@
 # Download Levyra Desktop
 
-Windows and Linux run the same Desktop app: the same interface, 42 languages,
+Windows, Linux and macOS run the same Desktop app: the same interface, 42 languages,
 preferred 320 kbps audio, optional FLAC, library, downloads, lyrics and queue.
 
 | System | Download | Installation |
@@ -9,6 +9,7 @@ preferred 320 kbps audio, optional FLAC, library, downloads, lyrics and queue.
 | Ubuntu / Debian, x64 | [Linux builds](https://github.com/LUC4N3X/Levyra-deepsound/actions?query=workflow%3A%22Desktop+Linux+Build%22) | Download the DEB from the `Levyra-Linux-x64` artifact; install with `sudo apt install ./LEVYRA-Linux-*-x64.deb` |
 | Fedora / RPM-based Linux, x64 | [Linux builds](https://github.com/LUC4N3X/Levyra-deepsound/actions?query=workflow%3A%22Desktop+Linux+Build%22) | Install VLC, then the RPM through the system package manager |
 | Other Linux desktops, x64 | [Portable Linux builds](https://github.com/LUC4N3X/Levyra-deepsound/actions?query=workflow%3A%22Desktop+Linux+Build%22) | Install VLC, extract the TAR.GZ, then run `Levyra/bin/Levyra` |
+| macOS 12+, Apple Silicon | [macOS 3.2.5](https://github.com/marcocebrian/Levyra-mac/releases/tag/desktop-macos-v3.2.5) | Unsigned DMG; see the [macOS guide](macos.md) for first-launch steps |
 
 Linux packages are initially distributed as workflow artifacts; a GitHub login is
 required to download these artifacts. Published Linux releases will use

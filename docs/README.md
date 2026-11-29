@@ -48,6 +48,8 @@ docs/
   M3U/M3U8 and JSON formats for personal HTTP/HTTPS audio collections.
 - [`../desktop/README.md`](../desktop/README.md) documents the independent
   Windows Desktop client, packaging, and runtime behavior.
+- [`macos.md`](macos.md) is the macOS download, first-launch, exclusive DAC
+  mode and build guide.
 
 ## AI-assisted engineering
 
