@@ -10,7 +10,7 @@ an optional exclusive DAC mode.
 
 | Mac | Download | Requirements |
 |---|---|---|
-| Apple Silicon (M1 and later) | [Levyra 3.2.5 for macOS](https://github.com/marcocebrian/Levyra-mac/releases/tag/desktop-macos-v3.2.5) (`LEVYRA-macOS-3.2.5-arm64.dmg`) | macOS 12 Monterey or later |
+| Apple Silicon (M1 and later) | [Levyra 3.2.5.1 for macOS](https://github.com/marcocebrian/Levyra-mac/releases/tag/desktop-macos-v3.2.5.1) (`LEVYRA-macOS-3.2.5.1-arm64.dmg`) | macOS 12 Monterey or later |
 | Intel | Not published yet; the `Desktop macOS Build` workflow produces Intel DMGs as CI artifacts | macOS 12 Monterey or later |
 
 The DMG bundles libVLC and its own Java runtime, so you don't need to install
@@ -28,7 +28,7 @@ VLC or Java.
 
 1. Check the download:
    ```bash
-   shasum -a 256 ~/Downloads/LEVYRA-macOS-3.2.5-arm64.dmg
+   shasum -a 256 ~/Downloads/LEVYRA-macOS-3.2.5.1-arm64.dmg
    ```
    Compare the output with the checksum on the release page.
 2. Open the DMG and drag **Levyra** into **Applications**.
