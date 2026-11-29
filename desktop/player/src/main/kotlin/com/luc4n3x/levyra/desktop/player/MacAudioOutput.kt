@@ -17,7 +17,8 @@ internal data class MacAudioDevice(
     val bitDepth: Int,
     val floatFormat: Boolean,
     val builtInSpeaker: Boolean,
-    val airPlay: Boolean
+    val airPlay: Boolean,
+    val objectId: Int = 0
 ) {
     val label: String
         get() = listOf(manufacturer, name).filter { it.isNotBlank() }.distinct().joinToString(" ")
@@ -103,7 +104,8 @@ internal object MacAudioOutput {
             bitDepth = json.optInt("bitDepth", 0),
             floatFormat = json.optBoolean("floatFormat", false),
             builtInSpeaker = json.optBoolean("builtInSpeaker", false),
-            airPlay = json.optBoolean("airPlay", false)
+            airPlay = json.optBoolean("airPlay", false),
+            objectId = json.optInt("objectId", 0)
         )
     }
 

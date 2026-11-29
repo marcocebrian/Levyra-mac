@@ -150,7 +150,7 @@ class VlcAudioPlayer private constructor(
                 replacementGuard.opened()
                 requestedPaused = false
                 playbackStarted = true
-                matchSourceSampleRate(mediaPlayer, applyRate = false)
+                matchSourceSampleRate(mediaPlayer, applyRate = !pendingAutoRateStart.get())
                 emit(PlayerEvent.Playing)
             }
 
@@ -488,7 +488,6 @@ class VlcAudioPlayer private constructor(
         val autoRate = shouldAutoMatchSourceRate()
         pendingAutoRateStart.set(autoRate)
         val options = mediaOptions(url, startAtMs)
-        if (autoRate) runCatching { mediaPlayer.audio().setOutput("adummy") }
         val started = runCatching {
             if (startPaused || autoRate) {
                 mediaPlayer.media().startPaused(url, *options)
@@ -506,7 +505,6 @@ class VlcAudioPlayer private constructor(
                 if (matchSourceSampleRate(mediaPlayer, applyRate = !(companionPlayer && startPaused))) break
                 Thread.sleep(AUTO_RATE_RETRY_DELAY_MS)
             }
-            pushOutputDevice(allowExclusive = exclusiveDeviceUid != null)
             pendingAutoRateStart.set(false)
             if (!startPaused) {
                 requestedPaused = false
@@ -563,24 +561,32 @@ class VlcAudioPlayer private constructor(
         )
     }
 
-    private fun pushOutputDevice(allowExclusive: Boolean = true) {
+    private fun pushOutputDevice() {
         if (released.get()) return
         synchronized(outputLock) {
             if (released.get()) return
-            val configuration = if (allowExclusive) selectedOutputConfiguration else selectedOutputConfiguration.copy(exclusive = false)
+            val configuration = selectedOutputConfiguration
             val selection = AudioOutputDevice.fromPersistedId(configuration.deviceId)
-            val nativeDevices = macAudioDevices.ifEmpty { refreshMacAudioDevices() }
+            val nativeDevices = refreshMacAudioDevices()
             var native = nativeDevices.firstOrNull { it.uid == selection.deviceId }
                 ?: nativeDevices.firstOrNull { it.name.equals(selection.label, ignoreCase = true) }
             if (native == null && configuration.deviceId.isNotBlank()) {
                 val uid = outputDevices().firstOrNull { it.id == configuration.deviceId }?.coreAudioUid
                 native = nativeDevices.firstOrNull { it.uid == uid }
             }
+            val vlcDeviceId = when {
+                native != null && native.objectId > 0 -> native.objectId.toString()
+                selection.deviceId.isEmpty() && MacAudioOutput.isAvailable -> MAC_SYSTEM_OUTPUT_DEVICE_ID
+                else -> selection.deviceId
+            }
             runCatching {
                 mediaPlayer.audio().setOutputDevice(
                     selection.outputName.ifEmpty { null },
-                    selection.deviceId.ifEmpty { null }
+                    vlcDeviceId.ifEmpty { null }
                 )
+            }
+            if (MacAudioOutput.isAvailable && vlcDeviceId.isNotEmpty()) {
+                runCatching { mediaPlayer.audio().setOutputDevice(null, vlcDeviceId) }
             }
             val desiredUid = native?.takeIf { !it.builtInSpeaker }?.uid.takeIf { configuration.exclusive }
             if (exclusiveDeviceUid != null && exclusiveDeviceUid != desiredUid) {
@@ -629,11 +635,7 @@ class VlcAudioPlayer private constructor(
                 }
             }
             appliedOutputConfiguration = configuration
-            publishOutputStatus(
-                active,
-                deviceRate,
-                if (!allowExclusive && outputStatus.fallback != AudioOutputFallback.NONE) outputStatus.fallback else fallback
-            )
+            publishOutputStatus(active, deviceRate, fallback)
         }
     }
 
@@ -807,7 +809,8 @@ class VlcAudioPlayer private constructor(
         private const val FORCE_TIME_EVENT_DELTA_MS = 1_000L
         private const val NANOS_PER_MILLISECOND = 1_000_000L
         private const val EXCLUSIVE_RELEASE_SETTLE_MS = 250L
-        private const val AUTO_RATE_RETRY_COUNT = 20
+        private const val AUTO_RATE_RETRY_COUNT = 80
+        private const val MAC_SYSTEM_OUTPUT_DEVICE_ID = "0"
         private const val AUTO_RATE_RETRY_DELAY_MS = 50L
 
         private val FACTORY_ARGUMENTS = arrayOf(
