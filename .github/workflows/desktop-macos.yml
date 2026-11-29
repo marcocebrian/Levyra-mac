@@ -47,15 +47,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: desktop-macos-${{ github.ref }}-${{ matrix.arch }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   macos:
     name: macOS ${{ matrix.arch }} package and native playback
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    concurrency:
+      group: desktop-macos-${{ github.ref }}-${{ matrix.arch }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
