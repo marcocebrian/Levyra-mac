@@ -14,6 +14,8 @@ public final class VlcAudioPlayerNativeSmokeTest {
                 "1".equals(System.getenv("LEVYRA_NATIVE_SMOKE")));
         Path directory = Files.createDirectories(Path.of("build", "native-smoke"));
         Path fixture = Files.createTempFile(directory, "silence-", ".wav");
+        String bundled = System.getenv("LEVYRA_VLC_BUNDLE");
+        Path bundledDirectory = bundled == null || bundled.isBlank() ? null : Path.of(bundled);
         int dataBytes = 8000 * 2 * 8;
         ByteBuffer wave = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
         wave.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(36 + dataBytes);
@@ -24,7 +26,7 @@ public final class VlcAudioPlayerNativeSmokeTest {
         Files.write(fixture, wave.array());
         VlcAudioPlayer player = null;
         try {
-            player = VlcAudioPlayer.Companion.create("", null);
+            player = VlcAudioPlayer.Companion.create("", bundledDirectory);
             final VlcAudioPlayer active = player;
             player.setMuted(true);
             player.play(fixture.toUri().toASCIIString(), 0L);
@@ -41,7 +43,7 @@ public final class VlcAudioPlayerNativeSmokeTest {
             await(active::isPlaying, "resume");
             player.stop();
             await(() -> !active.isPlaying(), "stop");
-            System.out.println("PASS: Levyra Windows libVLC local WAV playback, seek, pause, resume, stop");
+            System.out.println("PASS: Levyra Desktop libVLC local WAV playback, seek, pause, resume, stop");
         } finally {
             if (player != null) {
                 player.close();

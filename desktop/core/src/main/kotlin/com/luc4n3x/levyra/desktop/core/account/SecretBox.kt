@@ -91,6 +91,7 @@ internal object SecretKeys {
     private fun resolveKey(file: Path, marker: Path): ByteArray {
         val source = runCatching { Files.readString(marker).trim() }.getOrNull()
         if (source == FILE_SOURCE || (source == null && Files.isRegularFile(file))) return fileKey(file)
+        if (isMac()) return macKeyringKey(file, marker, source)
         val tool = secretToolPath()
         if (source == KEYRING_SOURCE) return tool?.let(::lookup) ?: throw SecretKeyUnavailable()
         tool?.let(::keyringKey)?.let { key ->
@@ -98,6 +99,37 @@ internal object SecretKeys {
             return key
         }
         return fileKey(file).also { writeMarker(marker, FILE_SOURCE) }
+    }
+
+    private fun macKeyringKey(file: Path, marker: Path, source: String?): ByteArray {
+        val tool = Path.of("/usr/bin/security")
+        if (!Files.isExecutable(tool)) {
+            if (source == KEYRING_SOURCE) throw SecretKeyUnavailable()
+            return fileKey(file).also { writeMarker(marker, FILE_SOURCE) }
+        }
+        securityLookup()?.let { return it }
+        if (source == KEYRING_SOURCE) throw SecretKeyUnavailable()
+        val fresh = ByteArray(32).also(random::nextBytes)
+        val encoded = Base64.getEncoder().encodeToString(fresh)
+        val stored = runSecurity(
+            listOf(
+                tool.toString(), "add-generic-password", "-U",
+                "-a", "Levyra", "-s", "youtube-music-session", "-w", encoded
+            )
+        )
+        if (stored == null) return fileKey(file).also { writeMarker(marker, FILE_SOURCE) }
+        val verified = securityLookup()
+        if (verified?.contentEquals(fresh) == true) {
+            writeMarker(marker, KEYRING_SOURCE)
+            return fresh
+        }
+        return fileKey(file).also { writeMarker(marker, FILE_SOURCE) }
+    }
+
+    private fun securityLookup(): ByteArray? = runSecurity(
+        listOf("/usr/bin/security", "find-generic-password", "-a", "Levyra", "-s", "youtube-music-session", "-w")
+    )?.let { output ->
+        runCatching { Base64.getDecoder().decode(String(output, Charsets.US_ASCII).trim()) }.getOrNull()?.takeIf { it.size == 32 }
     }
 
     private fun keyringKey(tool: String): ByteArray? {
@@ -169,6 +201,26 @@ internal fun runSecretTool(command: List<String>, input: ByteArray? = null, time
         if (process.isAlive) process.destroyForcibly()
     }
 }
+
+internal fun runSecurity(command: List<String>, timeoutSeconds: Long = SECRET_TOOL_TIMEOUT_S): ByteArray? {
+    val process = runCatching {
+        ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    }.getOrNull() ?: return null
+    return try {
+        process.outputStream.close()
+        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS) || process.exitValue() != 0) null
+        else process.inputStream.use { it.readBytes() }
+    } catch (_: IOException) {
+        null
+    } catch (error: InterruptedException) {
+        Thread.currentThread().interrupt()
+        null
+    } finally {
+        if (process.isAlive) process.destroyForcibly()
+    }
+}
+
+internal fun isMac(): Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", true)
 
 private const val SECRET_TOOL_TIMEOUT_S = 10L
 

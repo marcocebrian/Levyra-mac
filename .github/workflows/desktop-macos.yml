@@ -1,0 +1,145 @@
+name: Desktop macOS Build
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "gradle.properties"
+      - "app/src/main/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/main/java/com/luc4n3x/levyra/data/PlaybackConcurrency.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyArtistAudience.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyHttpBody.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/update/LevyraReleaseContent.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/theme/LevyraTypeRhythm.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/AppUpdateProgress.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/ReleaseHighlights.kt"
+      - "app/src/main/res/drawable*/onboarding_levyra_brand.*"
+      - "app/src/main/java/com/luc4n3x/levyra/domain/**"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/i18n/**"
+      - "app/src/main/java/com/luc4n3x/levyra/player/offline/TidalDashFlac.kt"
+      - "app/src/test/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/test/resources/**"
+      - "third_party/**"
+      - ".github/workflows/desktop-macos.yml"
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "gradle.properties"
+      - "app/src/main/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/main/java/com/luc4n3x/levyra/data/PlaybackConcurrency.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyArtistAudience.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyHttpBody.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/update/LevyraReleaseContent.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/theme/LevyraTypeRhythm.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/AppUpdateProgress.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/ReleaseHighlights.kt"
+      - "app/src/main/res/drawable*/onboarding_levyra_brand.*"
+      - "app/src/main/java/com/luc4n3x/levyra/domain/**"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/i18n/**"
+      - "app/src/main/java/com/luc4n3x/levyra/player/offline/TidalDashFlac.kt"
+      - "app/src/test/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/test/resources/**"
+      - "third_party/**"
+      - ".github/workflows/desktop-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.arch }} package and native playback
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    concurrency:
+      group: desktop-macos-${{ github.ref }}-${{ matrix.arch }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+          - runner: macos-15
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install VLC runtime
+        run: brew install --cask vlc
+      - name: Resolve Levyra version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^levyraVersionName=//p' gradle.properties | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Test shared logic and rendered UI
+        working-directory: desktop
+        env:
+          LEVYRA_RENDER_PREVIEWS: "1"
+        run: ./gradlew --stacktrace :core:test :player:test :app:test
+      - name: Audit bundled VLC dependencies
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          ./gradlew --stacktrace :app:stageDesktopAppResources :app:prepareAppResources
+          runtime="app/build/compose/tmp/prepareAppResources/vlc"
+          test -f "$runtime/VLC-NOTICE.txt"
+          test -f "$runtime/VLC-COPYING"
+          test -f "$runtime/VLC-COPYING.LIB"
+          dependencies=$(find "$runtime/plugins" -name '*.dylib' -print0 | xargs -0 otool -L 2>/dev/null)
+          if grep -E '@rpath/(libvlccore|Sparkle)' <<< "$dependencies"; then
+            echo "::error::Bundled VLC contains an unresolved runtime dependency"
+            exit 1
+          fi
+      - name: Test native libVLC playback
+        working-directory: desktop
+        env:
+          LEVYRA_NATIVE_SMOKE: "1"
+          LEVYRA_VLC_BUNDLE: ${{ github.workspace }}/desktop/app/build/compose/tmp/prepareAppResources/vlc/lib
+          LEVYRA_MAC_AUDIO_LIBRARY: ${{ github.workspace }}/desktop/app/build/native/macos/libLevyraNowPlaying.dylib
+        run: ./gradlew --stacktrace :app:compileMacNowPlaying :app:stageDesktopAppResources :app:prepareAppResources :player:test --tests '*VlcAudioPlayerNativeSmokeTest*' --tests '*MacAudioOutputNativeSmokeTest*'
+      - name: Build release app and DMG
+        working-directory: desktop
+        run: ./gradlew --stacktrace :app:packageReleaseDmg
+      - name: Verify signature and prepare download
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          app="desktop/app/build/compose/binaries/main-release/app/Levyra.app"
+          dmg="desktop/app/build/compose/binaries/main-release/dmg/Levyra-$VERSION.dmg"
+          codesign --verify --deep --strict "$app"
+          output="desktop/build/macos-assets"
+          mkdir -p "$output"
+          name="LEVYRA-macOS-$VERSION-$ARCH.dmg"
+          cp "$dmg" "$output/$name"
+          (cd "$output" && shasum -a 256 "$name" > "$name.sha256")
+          (cd "$output" && shasum -a 256 -c "$name.sha256")
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v7
+        with:
+          name: Levyra-macOS-${{ matrix.arch }}
+          path: desktop/build/macos-assets/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Levyra-macOS-${{ matrix.arch }}-test-evidence
+          path: |
+            desktop/core/build/reports/tests/
+            desktop/player/build/reports/tests/
+            desktop/app/build/reports/tests/
+            desktop/app/build/previews/
+          if-no-files-found: ignore
+          retention-days: 14

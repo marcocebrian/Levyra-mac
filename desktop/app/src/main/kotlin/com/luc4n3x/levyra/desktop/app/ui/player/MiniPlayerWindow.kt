@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -48,6 +51,7 @@ import androidx.compose.ui.window.WindowState
 import com.luc4n3x.levyra.desktop.app.state.PlaybackUiState
 import com.luc4n3x.levyra.desktop.app.ui.components.Artwork
 import com.luc4n3x.levyra.desktop.app.ui.components.levyraIconPainter
+import com.luc4n3x.levyra.desktop.app.ui.i18n.DesktopExtras
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
 import com.luc4n3x.levyra.desktop.app.ui.icons.LevyraIcons
@@ -182,6 +186,7 @@ private fun MiniPlayerContent(
     onClose: () -> Unit
 ) {
     val track = state.current
+    val loadingLabel = DesktopExtras.forTag(strings.languageCode).playbackLoading
     val progress = if (state.durationMs > 0L) {
         (state.positionMs.toDouble() / state.durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
     } else {
@@ -244,20 +249,31 @@ private fun MiniPlayerContent(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+                val loading = state.isLoading
                 Surface(
                     modifier = Modifier
                         .size(42.dp)
-                        .clickable(enabled = track != null, onClick = onPlayPause),
+                        .clickable(enabled = track != null && !loading, onClick = onPlayPause),
                     shape = CircleShape,
                     color = if (track != null) LevyraBrand.cyan else MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (state.isPlaying) LevyraIcons.Pause else LevyraIcons.Play,
-                            contentDescription = if (state.isPlaying) strings.playbackPause else strings.playbackPlay,
-                            tint = if (track != null) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        if (loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp).semantics {
+                                    contentDescription = loadingLabel
+                                },
+                                strokeWidth = 2.dp,
+                                color = if (track != null) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (state.isPlaying) LevyraIcons.Pause else LevyraIcons.Play,
+                                contentDescription = if (state.isPlaying) strings.playbackPause else strings.playbackPlay,
+                                tint = if (track != null) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
                 IconButton(onClick = onNext, enabled = track != null) {

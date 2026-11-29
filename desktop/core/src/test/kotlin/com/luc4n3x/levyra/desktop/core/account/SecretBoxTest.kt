@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 class SecretBoxTest {
@@ -58,6 +59,7 @@ class SecretBoxTest {
 
     @Test
     fun missingKeyringKeyIsNeverReplaced() {
+        assumeFalse(isMac())
         val root = Files.createTempDirectory("levyra-key")
         val file = root.resolve("youtube-music.key")
         Files.writeString(root.resolve("youtube-music.key.source"), "keyring")

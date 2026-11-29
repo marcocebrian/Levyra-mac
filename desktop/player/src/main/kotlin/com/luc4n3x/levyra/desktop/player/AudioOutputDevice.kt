@@ -4,8 +4,25 @@ data class AudioOutputDevice(
     val id: String,
     val label: String,
     val outputName: String = "",
-    val deviceId: String = id
+    val deviceId: String = id,
+    val coreAudioUid: String = "",
+    val sampleRatesHz: List<Int> = emptyList(),
+    val currentSampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
+    val floatFormat: Boolean = false,
+    val exclusiveSupported: Boolean = true,
+    val airPlay: Boolean = false
 ) {
+    internal fun withMacAudioDevice(device: MacAudioDevice): AudioOutputDevice = copy(
+        coreAudioUid = device.uid,
+        sampleRatesHz = device.sampleRatesHz,
+        currentSampleRateHz = device.currentSampleRateHz,
+        bitDepth = device.bitDepth,
+        floatFormat = device.floatFormat,
+        exclusiveSupported = !device.builtInSpeaker && !device.airPlay,
+        airPlay = device.airPlay
+    )
+
     companion object {
         const val SYSTEM_DEFAULT_ID = ""
         private const val ID_SEPARATOR = "\u001F"
@@ -38,6 +55,9 @@ data class AudioOutputDevice(
             }
         }
 
+        fun nativeOnly(devices: List<AudioOutputDevice>): List<AudioOutputDevice> =
+            devices.filter { it.coreAudioUid.isNotBlank() }
+
         fun sanitize(devices: List<AudioOutputDevice>): List<AudioOutputDevice> {
             val seen = HashSet<String>(devices.size)
             return devices.mapNotNull { device ->
@@ -48,7 +68,14 @@ data class AudioOutputDevice(
                     id = id,
                     label = device.label.trim().ifEmpty { deviceId },
                     outputName = device.outputName.trim(),
-                    deviceId = deviceId
+                    deviceId = deviceId,
+                    coreAudioUid = device.coreAudioUid.trim(),
+                    sampleRatesHz = device.sampleRatesHz.filter { it > 0 }.distinct().sorted(),
+                    currentSampleRateHz = device.currentSampleRateHz.coerceAtLeast(0),
+                    bitDepth = device.bitDepth.coerceAtLeast(0),
+                    floatFormat = device.floatFormat,
+                    exclusiveSupported = device.exclusiveSupported,
+                    airPlay = device.airPlay
                 )
             }
         }

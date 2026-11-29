@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicReference
 
 class YoutubeNativePlaybackTest {
@@ -25,7 +26,8 @@ class YoutubeNativePlaybackTest {
         val audio = YoutubeStreamResolver().resolve(track, AudioQuality.HIGH, PreferredCodec.AUTO)
         val source = audio.url.toHttpUrl()
         println("YouTube client=${source.queryParameter("c")} itag=${source.queryParameter("itag")} bytes=${source.queryParameter("clen")}")
-        VlcAudioPlayer.create("", null).use { player ->
+        val bundled = System.getenv("LEVYRA_VLC_BUNDLE")?.takeIf { it.isNotBlank() }?.let(Path::of)
+        VlcAudioPlayer.create("", bundled).use { player ->
             val terminalFailure = AtomicReference<String?>()
             val eventJob = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
                 player.events.collect { event ->
@@ -54,7 +56,7 @@ class YoutubeNativePlaybackTest {
             await(5_000, "pause") { !player.isPlaying() }
             player.resume()
             await(5_000, "resume") { player.isPlaying() }
-            println("PASS: Windows libVLC, English/India, >70 s, seek 130 s, pause/resume")
+            println("PASS: Desktop libVLC, English/India, >70 s, seek 130 s, pause/resume")
         }
     }
 

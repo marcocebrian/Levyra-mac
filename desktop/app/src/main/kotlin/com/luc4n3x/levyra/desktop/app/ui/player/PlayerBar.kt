@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ import com.luc4n3x.levyra.desktop.app.state.PlaybackUiState
 import com.luc4n3x.levyra.desktop.app.ui.components.Artwork
 import com.luc4n3x.levyra.desktop.app.ui.components.LevyraSlider
 import com.luc4n3x.levyra.desktop.app.ui.components.LocalDownloadActions
+import com.luc4n3x.levyra.desktop.app.ui.i18n.DesktopExtras
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
 import com.luc4n3x.levyra.desktop.app.ui.icons.LevyraIcons
 import com.luc4n3x.levyra.desktop.app.ui.icons.OfflineIcons
@@ -60,6 +63,8 @@ import com.luc4n3x.levyra.desktop.core.storage.DownloadStatus
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import com.luc4n3x.levyra.desktop.player.AudioOutputDevice
+import com.luc4n3x.levyra.desktop.player.AudioOutputStatus
 import com.luc4n3x.levyra.desktop.player.RepeatMode
 
 @Composable
@@ -86,9 +91,14 @@ fun PlayerBar(
     onOpenNowPlaying: () -> Unit,
     settings: DesktopSettings,
     onUpdateSettings: ((DesktopSettings) -> DesktopSettings) -> Unit,
+    audioOutputDevices: List<AudioOutputDevice> = emptyList(),
+    audioOutputStatus: AudioOutputStatus = AudioOutputStatus(),
+    audioOutputDeviceMissing: Boolean = false,
+    onRefreshAudioOutputDevices: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val loadingLabel = DesktopExtras.forTag(strings.languageCode).playbackLoading
     val accent = LocalAccentColor.current
     val track = state.current
     val downloadActions = LocalDownloadActions.current
@@ -232,20 +242,31 @@ fun PlayerBar(
                     ) {
                         PlayerIconButton(LevyraIcons.Shuffle, strings.playbackShuffle, state.queue.shuffle, onClick = onToggleShuffle)
                         PlayerIconButton(LevyraIcons.SkipPrevious, strings.playbackPrevious, false, track != null, 20.dp, onPrevious)
+                        val loading = state.isLoading
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(if (track != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .clickable(enabled = track != null, role = Role.Button, onClick = onPlayPause),
+                                .clickable(enabled = track != null && !loading, role = Role.Button, onClick = onPlayPause),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (state.isPlaying) LevyraIcons.Pause else LevyraIcons.Play,
-                                contentDescription = if (state.isPlaying) strings.playbackPause else strings.playbackPlay,
-                                tint = MaterialTheme.colorScheme.background,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (loading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp).semantics {
+                                        contentDescription = loadingLabel
+                                    },
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.background
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (state.isPlaying) LevyraIcons.Pause else LevyraIcons.Play,
+                                    contentDescription = if (state.isPlaying) strings.playbackPause else strings.playbackPlay,
+                                    tint = MaterialTheme.colorScheme.background,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                         PlayerIconButton(LevyraIcons.SkipNext, strings.playbackNext, false, track != null, 20.dp, onNext)
                         PlayerIconButton(
@@ -300,6 +321,14 @@ fun PlayerBar(
                         description = strings.playbackMute,
                         modifier = Modifier.width(if (compact) 64.dp else 96.dp)
                     )
+                    OutputDeviceMenu(
+                        settings = settings,
+                        devices = audioOutputDevices,
+                        status = audioOutputStatus,
+                        deviceMissing = audioOutputDeviceMissing,
+                        onUpdateSettings = onUpdateSettings,
+                        onRefresh = onRefreshAudioOutputDevices
+                    )
                     PlaybackToolsMenu(
                         state = state,
                         onSpeedChange = onSpeedChange,
@@ -315,7 +344,7 @@ fun PlayerBar(
 }
 
 @Composable
-private fun PlayerIconButton(
+internal fun PlayerIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     active: Boolean,
