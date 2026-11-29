@@ -21,6 +21,9 @@ require(levyraDesktopVersion.matches(Regex("^[0-9]+\\.[0-9]+\\.[0-9]+([-.+][0-9A
     "Versione Levyra Desktop non valida: $levyraDesktopVersion"
 }
 
+val levyraPackageVersion = levyraDesktopVersion.substringBefore('-').substringBefore('+')
+    .split('.').take(3).joinToString(".")
+
 val generatedVersionResources = layout.buildDirectory.dir("generated/resources/desktopVersion")
 val generateDesktopVersionResource = tasks.register("generateDesktopVersionResource") {
     inputs.property("levyraDesktopVersion", levyraDesktopVersion)
@@ -225,7 +228,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg)
             packageName = "Levyra"
-            packageVersion = levyraDesktopVersion.substringBefore('-').substringBefore('+')
+            packageVersion = levyraPackageVersion
             description = "Levyra Desktop"
             copyright = if (isMac.get()) "Copyright (c) LUC4N3X. macOS app by Marco Cebrián Muiño." else "Copyright (c) LUC4N3X"
             vendor = "LUC4N3X"
@@ -326,7 +329,9 @@ tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
             runBuildTool("hdiutil", "detach", mountPoint.absolutePath)
         }
         dmg.delete()
-        runBuildTool("hdiutil", "convert", writable.absolutePath, "-format", "UDZO", "-imagekey", "zlib-level=9", "-o", dmg.absolutePath)
+        val output = File(dmgDirectory, "Levyra-$levyraDesktopVersion.dmg")
+        output.delete()
+        runBuildTool("hdiutil", "convert", writable.absolutePath, "-format", "UDZO", "-imagekey", "zlib-level=9", "-o", output.absolutePath)
         writable.delete()
     }
 }
