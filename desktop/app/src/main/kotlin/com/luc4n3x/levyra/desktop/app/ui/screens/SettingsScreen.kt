@@ -840,6 +840,20 @@ private fun SettingsSystemPages(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
             )
+            val extras = DesktopExtras.forTag(strings.languageCode)
+            Text(
+                text = extras.aboutOriginalAuthor,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            if (DesktopPlatform.isMac) {
+                Text(
+                    text = extras.aboutMacAuthor,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

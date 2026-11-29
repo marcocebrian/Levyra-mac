@@ -1,0 +1,15 @@
+Levyra for macOS
+
+Original app: LUC4N3X
+https://github.com/LUC4N3X/Levyra-deepsound
+
+macOS app: Marco Cebrián Muiño
+https://github.com/marcocebrian/Levyra-mac
+
+Levyra is free software released under the GNU General Public License v3.0.
+This app bundles libVLC from the VideoLAN project. Its license and notices are
+inside Levyra.app/Contents/app/resources/vlc.
+
+This build is not signed with an Apple Developer ID and is not notarized.
+First-launch steps are in the release notes:
+https://github.com/marcocebrian/Levyra-mac/releases

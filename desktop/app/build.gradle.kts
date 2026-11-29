@@ -263,7 +263,7 @@ compose.desktop {
             packageName = "Levyra"
             packageVersion = levyraDesktopVersion.substringBefore('-').substringBefore('+')
             description = "Levyra Desktop"
-            copyright = "Copyright (c) LUC4N3X"
+            copyright = if (isMac.get()) "Copyright (c) LUC4N3X. macOS app by Marco Cebrián Muiño." else "Copyright (c) LUC4N3X"
             vendor = "LUC4N3X"
             licenseFile.set(rootProject.file("packaging/windows/TERMS.txt"))
             includeAllModules = true
@@ -340,6 +340,31 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach {
 
 tasks.matching { it.name in setOf("run", "runDistributable", "runRelease", "runReleaseDistributable") }.configureEach {
     dependsOn(stageDesktopAppResources)
+}
+
+val macDmgCredits = layout.projectDirectory.file("../packaging/macos/Credits.txt")
+tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
+    inputs.file(macDmgCredits)
+    doLast {
+        if (!isMac.get()) return@doLast
+        val dmgDirectory = layout.buildDirectory.dir("compose/binaries/main-release/dmg").get().asFile
+        val dmg = dmgDirectory.listFiles { file -> file.extension == "dmg" }?.singleOrNull() ?: return@doLast
+        val writable = File(temporaryDir, "writable.dmg")
+        val mountPoint = File(temporaryDir, "volume")
+        writable.delete()
+        mountPoint.deleteRecursively()
+        mountPoint.mkdirs()
+        runBuildTool("hdiutil", "convert", dmg.absolutePath, "-format", "UDRW", "-o", writable.absolutePath)
+        runBuildTool("hdiutil", "attach", writable.absolutePath, "-nobrowse", "-noautoopen", "-mountpoint", mountPoint.absolutePath)
+        try {
+            macDmgCredits.asFile.copyTo(File(mountPoint, "Credits.txt"), overwrite = true)
+        } finally {
+            runBuildTool("hdiutil", "detach", mountPoint.absolutePath)
+        }
+        dmg.delete()
+        runBuildTool("hdiutil", "convert", writable.absolutePath, "-format", "UDZO", "-imagekey", "zlib-level=9", "-o", dmg.absolutePath)
+        writable.delete()
+    }
 }
 
 tasks.matching { it.name == "packageReleaseDistributionForCurrentOS" }.configureEach {
