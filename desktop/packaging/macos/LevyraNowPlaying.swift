@@ -235,7 +235,7 @@ public func levyraMacAudioEnumerateDevices(_ callback: AudioDeviceCallback) {
         let payload: [String: Any] = [
             "uid": uid,
             "name": audioString(device, kAudioObjectPropertyName),
-            "manufacturer": audioString(device, kAudioDevicePropertyDeviceManufacturer),
+            "manufacturer": audioString(device, kAudioObjectPropertyManufacturer),
             "sampleRates": Array(Set(rates.filter { $0 > 0 })).sorted(),
             "currentSampleRate": Int(currentRate.rounded()),
             "bitDepth": Int(format.mBitsPerChannel),
@@ -357,19 +357,9 @@ private func audioString(_ object: AudioObjectID, _ selector: AudioObjectPropert
         mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain
     )
-    var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr,
-          size > 0 else { return "" }
-    var storage = [UInt8](repeating: 0, count: Int(size))
-    guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &storage) == noErr else { return "" }
-    if size == MemoryLayout<CFString?>.size {
-        let raw = storage.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
-        guard let pointer = UnsafeRawPointer(bitPattern: Int(raw)) else { return "" }
-        return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
-    }
-    storage.append(0)
-    return storage.withUnsafeBufferPointer { buffer in
-        guard let base = buffer.baseAddress else { return "" }
-        return String(cString: base)
-    }
+    var value: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr,
+          let string = value?.takeRetainedValue() else { return "" }
+    return string as String
 }
