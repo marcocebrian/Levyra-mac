@@ -14,6 +14,7 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault
 
 -dontwarn android.**
+-dontwarn androidx.room.**
 -dontwarn com.luc4n3x.levyra.data.hqaudio.lossless.LosslessProviderSupport$Companion
 -dontwarn com.luc4n3x.levyra.data.hqaudio.**
 -dontwarn com.google.re2j.**

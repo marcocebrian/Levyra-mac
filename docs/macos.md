@@ -1,16 +1,16 @@
 # Levyra for macOS
 
 Levyra Desktop runs natively on the Mac. It uses the same library, playback
-engine, lyrics, queue, downloads and 42 languages as the Windows and Linux
-apps, plus Mac-specific integration: the menu bar, Command-key shortcuts, Now
-Playing and media keys, Keychain-protected sessions, and CoreAudio output with
-an optional exclusive DAC mode.
+engine, lyrics, queue, downloads and 47 languages as the shared Desktop app,
+plus Mac-specific integration: the menu bar, Command-key shortcuts, Now Playing
+and media keys, Keychain-protected sessions, and CoreAudio output with an
+optional exclusive DAC mode.
 
 ## Download
 
 | Mac | Download | Requirements |
 |---|---|---|
-| Apple Silicon (M1 and later) | [Levyra 3.2.5.1 for macOS](https://github.com/marcocebrian/Levyra-mac/releases/tag/desktop-macos-v3.2.5.1) (`LEVYRA-macOS-3.2.5.1-arm64.dmg`) | macOS 12 Monterey or later |
+| Apple Silicon (M1 and later) | [Levyra 3.2.8 for macOS](https://github.com/marcocebrian/Levyra-mac/releases/tag/desktop-macos-v3.2.8) (`LEVYRA-macOS-3.2.8-arm64.dmg`) | macOS 12 Monterey or later |
 | Intel | Not published yet; the `Desktop macOS Build` workflow produces Intel DMGs as CI artifacts | macOS 12 Monterey or later |
 
 The DMG bundles libVLC and its own Java runtime, so you don't need to install
@@ -28,7 +28,7 @@ VLC or Java.
 
 1. Check the download:
    ```bash
-   shasum -a 256 ~/Downloads/LEVYRA-macOS-3.2.5.1-arm64.dmg
+   shasum -a 256 ~/Downloads/LEVYRA-macOS-3.2.8-arm64.dmg
    ```
    Compare the output with the checksum on the release page.
 2. Open the DMG and drag **Levyra** into **Applications**.

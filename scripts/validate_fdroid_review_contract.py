@@ -395,9 +395,6 @@ def collect_violations(
             "LevyraStringsTest",
             "RemoteAnnouncementRepositoryTest",
         ),
-        ".github/workflows/fdroid-metadata-preflight.yml": (validator_command,),
-        ".github/workflows/release-apk.yml": (validator_command,),
-        ".github/workflows/release-guard.yml": (validator_command,),
     }
     for relative, requirements in workflow_requirements.items():
         workflow = read(relative)

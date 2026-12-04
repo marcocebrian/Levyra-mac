@@ -53,7 +53,7 @@ require_work_branch() {
 validate_gradle_args() {
   local arg lowered
   for arg in "$@"; do
-    lowered="${arg,,}"
+    lowered="$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')"
     case "$lowered" in
       *publish*|*upload*|*deploy*|*promote*)
         fail "Gradle publication/deployment task is not allowed: $arg"

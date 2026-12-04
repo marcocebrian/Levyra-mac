@@ -340,8 +340,8 @@ The DEB declares libVLC and codec-plugin dependencies. RPM and portable users mu
 install VLC from their distribution before starting Levyra. Install the DEB with
 `sudo apt install ./desktop/build/linux-assets/LEVYRA-Linux-*-x64.deb`.
 Portable archives include Java; extract and run `Levyra/bin/Levyra`.
-All three packages and SHA-256 sidecars are uploaded by `desktop-linux.yml`.
-This workflow builds artifacts and does not publish a release.
+The DEB, RPM and portable archives include SHA-256 sidecars when built locally.
+This repository publishes macOS DMGs; Linux packages are not published by its CI.
 
 Linux data lives in `$XDG_DATA_HOME/Levyra`, defaulting to
 `~/.local/share/Levyra`. Copying an existing library preserves its schema;
@@ -358,8 +358,5 @@ shared `v<version>` releases or legacy Linux tags, verify SHA-256, then open the
 in the system package manager. They never start a Windows installer on Linux.
 Other distributions use the portable archive and manual updates.
 
-The Linux CI runs native libVLC tests and rendered UI previews, installs the real
-DEB, and checks the installed app through MPRIS: local WAV playback, seek,
-pause/resume, track switching, second launch, exit and reopening. Real GNOME/KDE
-Wayland, tray extensions, hardware media keys and RPM installation still need
-desktop-session acceptance checks.
+Native Linux behavior requires desktop-session acceptance checks for real GNOME/KDE
+Wayland, tray extensions, hardware media keys and RPM installation.
