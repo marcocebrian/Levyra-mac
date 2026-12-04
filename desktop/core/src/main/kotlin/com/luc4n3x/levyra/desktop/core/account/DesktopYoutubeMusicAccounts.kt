@@ -66,10 +66,10 @@ class DesktopYoutubeMusicAccounts internal constructor(
 
     internal val playlistClient: YoutubeMusicAccountClient get() = client
 
-    suspend fun browse(browseId: String, language: String, continuation: String = ""): JSONObject? {
+    suspend fun browse(browseId: String, language: String, country: String, continuation: String = ""): JSONObject? {
         val session = activeSession() ?: return null
         return try {
-            client.browse(session, browseId, language, continuation)
+            client.browse(session, browseId, language, continuation, country = country)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

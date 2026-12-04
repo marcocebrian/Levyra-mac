@@ -14,6 +14,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.SecureRandom
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -25,18 +26,25 @@ internal class YoutubeMusicAccountClient {
         return YoutubeMusicAccountParser.accounts(request(seed, "getAccountSwitcherEndpoint", null))
     }
 
-    suspend fun verify(session: YoutubeMusicSession, language: String): YoutubeMusicAccount =
-        YoutubeMusicAccountParser.activeAccount(request(session, "youtubei/v1/account/account_menu", payload(language)), session.account)
+    suspend fun verify(session: YoutubeMusicSession, language: String, country: String = DEFAULT_CONTENT_COUNTRY): YoutubeMusicAccount =
+        YoutubeMusicAccountParser.activeAccount(request(session, "youtubei/v1/account/account_menu", clientPayload(language, country)), session.account)
 
-    suspend fun browse(session: YoutubeMusicSession, browseId: String, language: String, continuation: String = "", params: String = ""): JSONObject {
-        val body = payload(language)
+    suspend fun browse(
+        session: YoutubeMusicSession,
+        browseId: String,
+        language: String,
+        continuation: String = "",
+        params: String = "",
+        country: String = DEFAULT_CONTENT_COUNTRY
+    ): JSONObject {
+        val body = clientPayload(language, country)
         if (continuation.isNotBlank()) body.put("continuation", continuation) else body.put("browseId", browseId)
         if (continuation.isBlank() && params.isNotBlank()) body.put("params", params)
         return request(session, "youtubei/v1/browse", body)
     }
 
     suspend fun createPlaylist(session: YoutubeMusicSession, title: String): String {
-        val body = payload("en").put("title", title).put("description", "").put("privacyStatus", "PRIVATE")
+        val body = clientPayload("en", DEFAULT_CONTENT_COUNTRY).put("title", title).put("description", "").put("privacyStatus", "PRIVATE")
         return request(session, "youtubei/v1/playlist/create", body).optString("playlistId")
             .takeIf(String::isNotBlank) ?: throw YoutubeMusicProtocolException()
     }
@@ -87,13 +95,13 @@ internal class YoutubeMusicAccountClient {
     }
 
     private suspend fun editPlaylist(session: YoutubeMusicSession, playlistId: String, actions: JSONArray) {
-        val body = payload("en").put("playlistId", canonicalYoutubeMusicPlaylistId(playlistId)).put("actions", actions)
+        val body = clientPayload("en", DEFAULT_CONTENT_COUNTRY).put("playlistId", canonicalYoutubeMusicPlaylistId(playlistId)).put("actions", actions)
         val status = request(session, "youtubei/v1/browse/edit_playlist", body).optString("status")
         if (!status.contains("SUCCEEDED")) throw YoutubeMusicEditRejected()
     }
 
     suspend fun registerPlayback(session: YoutubeMusicSession, videoId: String) {
-        val player = request(session, "youtubei/v1/player", payload("en").put("videoId", videoId))
+        val player = request(session, "youtubei/v1/player", clientPayload("en", DEFAULT_CONTENT_COUNTRY).put("videoId", videoId))
         val trackingUrl = player.optJSONObject("playbackTracking")
             ?.optJSONObject("videostatsPlaybackUrl")
             ?.optString("baseUrl")
@@ -130,9 +138,9 @@ internal class YoutubeMusicAccountClient {
         return String(CharArray(CPN_LENGTH) { CPN_ALPHABET[random.nextInt(CPN_ALPHABET.length)] })
     }
 
-    private fun payload(language: String) = JSONObject().put("context", JSONObject()
+    internal fun clientPayload(language: String, country: String = DEFAULT_CONTENT_COUNTRY) = JSONObject().put("context", JSONObject()
         .put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20260423.01.00")
-            .put("hl", language).put("gl", "US"))
+            .put("hl", language).put("gl", normalizedContentCountry(country)))
         .put("user", JSONObject().put("lockedSafetyMode", false)))
 
     private fun authorized(session: YoutubeMusicSession, url: String): Request.Builder {
@@ -194,6 +202,7 @@ internal class YoutubeMusicAccountClient {
     }
 
     private companion object {
+        const val DEFAULT_CONTENT_COUNTRY = "US"
         const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         const val TRACKING_DOMAIN = "youtube.com"
         const val CPN_LENGTH = 16
@@ -201,5 +210,8 @@ internal class YoutubeMusicAccountClient {
         const val EDIT_BATCH_SIZE = 50
         const val MAX_REJECTED_BEFORE_ACCEPTED = 4
         const val MAX_PLAYLIST_TITLE_LENGTH = 150
+
+        fun normalizedContentCountry(country: String): String =
+            country.trim().uppercase(Locale.ROOT).take(2).takeIf { it.matches(Regex("[A-Z]{2}")) } ?: DEFAULT_CONTENT_COUNTRY
     }
 }

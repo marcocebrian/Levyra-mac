@@ -40,7 +40,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 class CatalogRepository(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val personalBrowse: (suspend (browseId: String, language: String, continuation: String) -> JSONObject?)? = null,
+    private val personalBrowse: (suspend (browseId: String, language: String, country: String, continuation: String) -> JSONObject?)? = null,
     private val personalAccount: () -> String? = { null }
 ) {
     private val music = YoutubeMusicBrowse()
@@ -200,13 +200,14 @@ class CatalogRepository(
     private suspend fun personalMix(ref: CollectionRef, mixId: String): CollectionDetail? {
         val browse = personalBrowse ?: return null
         val language = ExtractorRuntime.localization().languageCode
-        val root = browse("VL$mixId", language, "") ?: return null
+        val country = ExtractorRuntime.contentCountry().countryCode
+        val root = browse("VL$mixId", language, country, "") ?: return null
         val collected = LinkedHashMap<String, Track>()
         YoutubeMusicArtistPage.tracks(root, "", videos = false).forEach { collected.putIfAbsent(it.id, it) }
         var continuation = YoutubeMusicPlaylistPageParser.continuation(root)
         var pages = 0
         while (continuation.isNotBlank() && collected.size < PERSONAL_MIX_TRACK_LIMIT && pages < PERSONAL_MIX_CONTINUATIONS) {
-            val page = browse("", language, continuation) ?: break
+            val page = browse("", language, country, continuation) ?: break
             val pageTracks = YoutubeMusicArtistPage.tracks(page, "", videos = false)
             if (pageTracks.isEmpty()) break
             pageTracks.forEach { collected.putIfAbsent(it.id, it) }

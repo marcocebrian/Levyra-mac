@@ -83,7 +83,9 @@ class AppContainer {
         MoodsRepository.innerTubeLanguage(settingsStore.current.language.tag)
     })
     private val catalogRepository = CatalogRepository(
-        personalBrowse = youtubeMusicAccounts::browse,
+        personalBrowse = { browseId, language, country, continuation ->
+            youtubeMusicAccounts.browse(browseId, language, country, continuation)
+        },
         personalAccount = { youtubeMusicAccounts.activeAccountId }
     )
     private val youtubeResolver = YoutubeStreamResolver()
@@ -177,7 +179,9 @@ class AppContainer {
         repository = lyricsRepository
     )
 
-    private val moodsRepository = MoodsRepository(personalBrowse = { browseId, language -> youtubeMusicAccounts.browse(browseId, language) })
+    private val moodsRepository = MoodsRepository(personalBrowse = { browseId, language, country ->
+        youtubeMusicAccounts.browse(browseId, language, country)
+    })
 
     private val moodsController = MoodsController(scope, moodsRepository)
 
